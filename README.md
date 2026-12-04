@@ -90,7 +90,8 @@ npm run dev
 | `CORS_ORIGINS`, `API_PORT` | Solo `npm run api` | Orígenes permitidos y puerto de la API suelta |
 | `CRON_SECRET` | Para el correo diario | 16+ caracteres aleatorios; Vercel Cron lo manda como `Authorization: Bearer …` |
 | `DAILY_AGENDA_TO` | Para el correo diario | Quién recibe la agenda de la mañana (varios separados por coma) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Para el correo diario | Cuenta que envía. Con Gmail: `smtp.gmail.com`, `465`, la cuenta y una contraseña de aplicación |
+| `RESEND_API_KEY` | Correo diario, opción A | API key de Resend (plan gratis). Sin dominio verificado solo entrega al correo dueño de la cuenta Resend |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Correo diario, opción B | Cuenta que envía. Con Gmail: `smtp.gmail.com`, `465`, la cuenta y una contraseña de aplicación. Si también hay `RESEND_API_KEY`, gana Resend |
 
 ## Correo de la mañana
 

@@ -16,6 +16,7 @@ export function env() {
     apiPort: Number(process.env.API_PORT) || 4000,
     // Vercel Cron sends «Authorization: Bearer <CRON_SECRET>».
     cronSecret: (process.env.CRON_SECRET || '').trim(),
+    resendApiKey: (process.env.RESEND_API_KEY || '').trim(),
     smtp: {
       host: (process.env.SMTP_HOST || '').trim(),
       port: Number(process.env.SMTP_PORT) || 465,

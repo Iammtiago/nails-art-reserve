@@ -93,4 +93,31 @@ describe('daily agenda e-mail', () => {
     assert.equal(ok.body.sent, true, 'a failed send can be retried');
     assert.match(sent[0].subject, /no tienes citas/);
   });
+
+  it('sends through Resend when RESEND_API_KEY is set', async () => {
+    const { setMailTransport } = await import('../lib/mailer.js');
+    const realFetch = globalThis.fetch;
+    const calls = [];
+    globalThis.fetch = async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ id: 'email_1' }), { status: 200 });
+    };
+    process.env.RESEND_API_KEY = 're_test_key';
+    setMailTransport(null);
+    try {
+      const res = await run();
+      assert.equal(res.body.sent, true, JSON.stringify(res.body));
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, 'https://api.resend.com/emails');
+      assert.equal(calls[0].init.headers.Authorization, 'Bearer re_test_key');
+      const body = JSON.parse(calls[0].init.body);
+      assert.deepEqual(body.to, ['duena@example.com']);
+      assert.equal(body.from, 'Nails Art <onboarding@resend.dev>', 'shared sender when MAIL_FROM is empty');
+      assert.match(body.subject, /Nails Art/);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.RESEND_API_KEY;
+      setMailTransport({ sendMail: async (message) => sent.push(message) });
+    }
+  });
 });

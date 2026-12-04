@@ -11,7 +11,8 @@ let memory;
 
 /** Starts an isolated MongoDB and returns a fresh Express app wired to it. */
 export async function startTestApp() {
-  memory = await MongoMemoryServer.create();
+  // Cold starts on this PC can take longer than the 10 s default.
+  memory = await MongoMemoryServer.create({ instance: { launchTimeout: 60_000 } });
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = memory.getUri('nails-art-test');
   process.env.APP_URL = 'https://nails-art.test';
@@ -32,8 +33,8 @@ export async function stopTestApp() {
 }
 
 export async function resetData() {
-  const { Appointment, Client, PurgeLog, RateLimit } = await import('../models/index.js');
-  await Promise.all([Appointment.deleteMany({}), Client.deleteMany({}), PurgeLog.deleteMany({}), RateLimit.deleteMany({})]);
+  const { Appointment, Client, DigestLog, PurgeLog, RateLimit } = await import('../models/index.js');
+  await Promise.all([Appointment.deleteMany({}), Client.deleteMany({}), DigestLog.deleteMany({}), PurgeLog.deleteMany({}), RateLimit.deleteMany({})]);
   await mongoose.connection.collection('settings').deleteMany({});
 }
 

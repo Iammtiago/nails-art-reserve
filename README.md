@@ -88,6 +88,16 @@ npm run dev
 | `APP_URL` | Recomendada | URL pública (`https://nails-art-sc.vercel.app`); va dentro del QR |
 | `ADMIN_SESSION_SECRET` | Opcional | Secreto de 32+ caracteres para firmar la sesión. Si falta, el servidor genera uno al azar y lo guarda en la base |
 | `CORS_ORIGINS`, `API_PORT` | Solo `npm run api` | Orígenes permitidos y puerto de la API suelta |
+| `CRON_SECRET` | Para el correo diario | 16+ caracteres aleatorios; Vercel Cron lo manda como `Authorization: Bearer …` |
+| `DAILY_AGENDA_TO` | Para el correo diario | Quién recibe la agenda de la mañana (varios separados por coma) |
+| `RESEND_API_KEY` | Correo diario, opción A | API key de Resend (plan gratis). Sin dominio verificado solo entrega al correo dueño de la cuenta Resend |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Correo diario, opción B | Cuenta que envía. Con Gmail: `smtp.gmail.com`, `465`, la cuenta y una contraseña de aplicación. Si también hay `RESEND_API_KEY`, gana Resend |
+
+## Correo de la mañana
+
+Vercel Cron llama a `GET /api/cron/daily-agenda` todos los días a las 11:00 UTC (7:00 a. m. en Caracas; en el plan Hobby puede llegar en cualquier momento de esa hora). El correo lista las citas del día que hay en ese momento, de la primera a la última, con clienta, hora, servicio, duración, teléfono, código y detalles (si es nueva o cuántas veces ha venido, si reservó por la página o la agendaste tú, si fue reagendada) y los horarios que ocupaste para ti. Si no hay citas, también avisa.
+
+Se envía una sola vez por día aunque el cron se repita (colección `digestlogs`); si el envío falla, el día queda libre para reintentar. Prueba manual: `curl -H "Authorization: Bearer $CRON_SECRET" "https://nails-art-sc.vercel.app/api/cron/daily-agenda?force=1"`.
 
 ## Reglas importantes
 

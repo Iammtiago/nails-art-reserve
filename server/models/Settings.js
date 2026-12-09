@@ -8,6 +8,7 @@ import {
   LIMITS,
   SLOT_DURATION_OPTIONS,
 } from '../../shared/constants.js';
+import { DEFAULT_NOTIFICATIONS, REMINDER_MINUTES_OPTIONS } from '../../shared/whatsapp-messages.js';
 
 const { Schema } = mongoose;
 
@@ -85,6 +86,14 @@ const settingsSchema = new Schema(
       },
     },
     blockedDates: { type: [blockedDateSchema], default: [] },
+    // Automatic WhatsApp messages (Evolution API). Documents created before this field read the defaults.
+    notifications: {
+      whatsappEnabled: { type: Boolean, default: DEFAULT_NOTIFICATIONS.whatsappEnabled },
+      confirmations: { type: Boolean, default: DEFAULT_NOTIFICATIONS.confirmations },
+      reminders: { type: Boolean, default: DEFAULT_NOTIFICATIONS.reminders },
+      changes: { type: Boolean, default: DEFAULT_NOTIFICATIONS.changes },
+      reminderMinutes: { type: Number, default: DEFAULT_NOTIFICATIONS.reminderMinutes, enum: REMINDER_MINUTES_OPTIONS },
+    },
     // One-time data fixes already applied to this document (see settings.service.js).
     appliedMigrations: { type: [String], default: [] },
   },

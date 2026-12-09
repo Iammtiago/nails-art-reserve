@@ -9,6 +9,7 @@ import {
   TICK_MINUTES,
 } from './constants.js';
 import { normalizePhone } from './phone.js';
+import { REMINDER_MINUTES_OPTIONS } from './whatsapp-messages.js';
 import { diffDays, isValidDate, isValidTime, toMinutes } from './time.js';
 
 // ---------- primitives ----------
@@ -320,6 +321,22 @@ const logoField = z.union(
   { error: 'Logo inválido.' },
 );
 
+export const notificationsSchema = z
+  .strictObject({
+    whatsappEnabled: z.boolean(),
+    confirmations: z.boolean(),
+    reminders: z.boolean(),
+    changes: z.boolean(),
+    reminderMinutes: z
+      .number()
+      .int()
+      .refine((v) => REMINDER_MINUTES_OPTIONS.includes(v), 'Elige cuánto antes se envía el recordatorio.'),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'No hay cambios.');
+
+export const whatsappTestSchema = z.strictObject({ phone: phoneField });
+
 export const settingsUpdateSchema = z
   .strictObject({
     businessName: z
@@ -345,6 +362,7 @@ export const settingsUpdateSchema = z
     workingHours: workingHoursSchema,
     services: servicesSchema,
     booking: bookingRulesSchema,
+    notifications: notificationsSchema,
   })
   .partial();
 

@@ -36,7 +36,9 @@ function publicBaseUrl(req) {
 import { addBlockedDate, getCalendar, removeBlockedDate } from '../services/calendar.service.js';
 import { getClientDetail, listClients, updateClient } from '../services/client.service.js';
 import { lockSuper, purgeAppointment, purgeClient, requireSuper, superStatus, unlockSuper } from '../services/super.service.js';
+import { notifyAppointment } from '../services/notification.service.js';
 import { getSettingsDoc, toAdminSettings } from '../services/settings.service.js';
+import { whatsappRouter } from './whatsapp.routes.js';
 
 // Every route here is mounted behind requireAdmin.
 export const adminRouter = Router();
@@ -51,7 +53,9 @@ adminRouter.get('/appointments', validate(adminAppointmentsQuerySchema, 'query')
 
 // POST /api/admin/appointments — manual appointment (phone, WhatsApp, walk-in).
 adminRouter.post('/appointments', validate(adminAppointmentSchema), async (req, res) => {
-  res.status(201).json({ appointment: await createAdminAppointment(req.valid.body, { baseUrl: publicBaseUrl(req) }) });
+  const appointment = await createAdminAppointment(req.valid.body, { baseUrl: publicBaseUrl(req) });
+  const whatsapp = await notifyAppointment('confirmation', appointment.id);
+  res.status(201).json({ appointment, whatsapp });
 });
 
 // POST /api/admin/time-blocks — reserve a time range for the salon. Release it with
@@ -70,7 +74,10 @@ adminRouter.patch('/appointments/:id/complete', validate(idParamSchema, 'params'
 });
 
 adminRouter.patch('/appointments/:id/cancel', validate(idParamSchema, 'params'), async (req, res) => {
-  res.json({ appointment: await cancelByAdmin(req.valid.params.id) });
+  const appointment = await cancelByAdmin(req.valid.params.id);
+  // Time blocks have no client: notifyAppointment ignores them.
+  const whatsapp = await notifyAppointment('cancelled', appointment.id);
+  res.json({ appointment, whatsapp });
 });
 
 // PATCH /api/admin/appointments/:id/reopen — «Quitar asistencia»: back to pending after a mistaken «Asistió».
@@ -80,7 +87,9 @@ adminRouter.patch('/appointments/:id/reopen', validate(idParamSchema, 'params'),
 
 // PATCH /api/admin/appointments/:id/reschedule — move a confirmed appointment to another free time.
 adminRouter.patch('/appointments/:id/reschedule', validate(idParamSchema, 'params'), validate(adminRescheduleSchema), async (req, res) => {
-  res.json({ appointment: await rescheduleByAdmin(req.valid.params.id, req.valid.body) });
+  const appointment = await rescheduleByAdmin(req.valid.params.id, req.valid.body);
+  const whatsapp = await notifyAppointment('rescheduled', appointment.id);
+  res.json({ appointment, whatsapp });
 });
 
 adminRouter.get('/clients', validate(adminClientsQuerySchema, 'query'), async (req, res) => {
@@ -151,3 +160,7 @@ adminRouter.delete('/super/clients/:id', requireSuper, validate(idParamSchema, '
 adminRouter.delete('/super/appointments/:id', requireSuper, validate(idParamSchema, 'params'), async (req, res) => {
   res.json(await purgeAppointment(req.valid.params.id, req.admin));
 });
+
+// ---------- WhatsApp (Evolution API) ----------
+
+adminRouter.use('/whatsapp', whatsappRouter);

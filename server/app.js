@@ -10,6 +10,7 @@ import { csrfGuard, errorHandler, notFoundHandler, requireAdmin, withDb } from '
 import { adminRouter } from './routes/admin.routes.js';
 import { appointmentsRouter } from './routes/appointments.routes.js';
 import { authRouter } from './routes/auth.routes.js';
+import { jobsRouter } from './routes/jobs.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 
 export function createApp() {
@@ -46,6 +47,7 @@ export function createApp() {
   app.use('/api/settings', settingsRouter);
   app.use('/api/appointments', appointmentsRouter);
   app.use('/api/admin', requireAdmin, adminRouter);
+  app.use('/api/cron', jobsRouter);
   app.use('/api', notFoundHandler);
   app.use(errorHandler);
 

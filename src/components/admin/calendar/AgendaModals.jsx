@@ -223,8 +223,15 @@ function TypedTime({ value, onChange, error, hint }) {
 
 // ---------- Nueva cita ----------
 
+// Automatic WhatsApp confirmation after a manual booking ('off': nothing to say).
+const MANUAL_WHATSAPP = {
+  sent: { toast: 'Cita agendada. La clienta ya recibió la confirmación por WhatsApp.', note: 'Le enviamos la confirmación por WhatsApp 💬' },
+  queued: { toast: 'Cita agendada. La confirmación por WhatsApp le llega en unos minutos.', note: 'La confirmación por WhatsApp le llega en unos minutos.' },
+};
+
 function ManualForm({ initialDate, initialTime = null, initialClient = null, onDone, onCancel }) {
   const { settings, handleError } = useAdmin();
+  const toast = useToast();
   const services = (settings?.services || []).filter((s) => s.isActive !== false);
   const [form, setForm] = useState({
     serviceKey: services[0]?.key || '',
@@ -265,8 +272,9 @@ function ManualForm({ initialDate, initialTime = null, initialClient = null, onD
     }
     setSaving(true);
     try {
-      const { appointment } = await apiPost('/api/admin/appointments', form);
-      onDone(appointment);
+      const { appointment, whatsapp } = await apiPost('/api/admin/appointments', form);
+      if (MANUAL_WHATSAPP[whatsapp]) toast.success(MANUAL_WHATSAPP[whatsapp].toast);
+      onDone(appointment, whatsapp);
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors()).some((k) => k in form)) setErrors(error.fieldErrors());
       else if (error instanceof ApiError && (error.status === 409 || error.status === 422)) setErrors({ timeSlot: error.message });
@@ -324,7 +332,7 @@ function ManualForm({ initialDate, initialTime = null, initialClient = null, onD
   );
 }
 
-function ManualDone({ appointment, onClose }) {
+function ManualDone({ appointment, whatsapp, onClose }) {
   return (
     <div className="space-y-4 text-center">
       <div>
@@ -332,6 +340,9 @@ function ManualDone({ appointment, onClose }) {
         <p className="mt-1 text-sm text-ink-2">
           {appointment.clientName} · {appointment.serviceName} · {formatDateLong(appointment.date)}, {formatTime(appointment.timeSlot)}
         </p>
+        {MANUAL_WHATSAPP[whatsapp] ? (
+          <p className="mt-2 inline-block rounded-2xl bg-success-soft px-3.5 py-1.5 text-sm font-semibold text-success">{MANUAL_WHATSAPP[whatsapp].note}</p>
+        ) : null}
       </div>
       {appointment.qrDataUrl ? (
         <div className="flex justify-center">
@@ -369,13 +380,13 @@ export function ManualAppointmentModal({ open, initialDate, initialTime = null, 
           initialTime={initialTime}
           initialClient={initialClient}
           onCancel={onClose}
-          onDone={(appointment) => {
-            setDone(appointment);
+          onDone={(appointment, whatsapp) => {
+            setDone({ appointment, whatsapp });
             onCreated?.(appointment);
           }}
         />
       ) : null}
-      {open && done ? <ManualDone appointment={done} onClose={onClose} /> : null}
+      {open && done ? <ManualDone appointment={done.appointment} whatsapp={done.whatsapp} onClose={onClose} /> : null}
     </Modal>
   );
 }

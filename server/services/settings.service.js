@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS } from '../../shared/constants.js';
+import { DEFAULT_NOTIFICATIONS } from '../../shared/whatsapp-messages.js';
 import { addDays, nowInTimezone } from '../../shared/time.js';
 import { currentInstant } from '../lib/clock.js';
 import { isDuplicateKey } from '../lib/errors.js';
@@ -47,6 +48,11 @@ export function businessNow(settings) {
   return nowInTimezone(settings.timezone || DEFAULT_SETTINGS.timezone, currentInstant());
 }
 
+/** WhatsApp preferences with defaults filled in (older documents have no `notifications`). */
+export function notificationPrefs(settings) {
+  return { ...DEFAULT_NOTIFICATIONS, ...(settings?.notifications || {}) };
+}
+
 /** What the public portal needs. Never includes admin-only rules or block reasons. */
 export function toPublicSettings(settings) {
   const now = businessNow(settings);
@@ -86,6 +92,7 @@ export function toAdminSettings(settings) {
     services: settings.services,
     booking: settings.booking,
     blockedDates: [...(settings.blockedDates || [])].sort((a, b) => (a.date < b.date ? -1 : 1)),
+    notifications: notificationPrefs(settings),
     updatedAt: settings.updatedAt,
     now,
   };
@@ -95,7 +102,7 @@ export async function updateSettings(patch) {
   await getSettingsDoc();
   const set = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (key === 'booking' || key === 'themeColors') {
+    if (key === 'booking' || key === 'themeColors' || key === 'notifications') {
       for (const [sub, subValue] of Object.entries(value)) set[`${key}.${sub}`] = subValue;
     } else if (key === 'workingHours') {
       set.workingHours = [...value].sort((a, b) => a.dayOfWeek - b.dayOfWeek);

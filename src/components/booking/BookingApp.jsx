@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiGet } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
+import { loadContact } from '@/lib/saved-contact';
 import { ErrorState, LoadingState } from '@/components/ui/States';
 import { BookingWizard } from './BookingWizard';
 import { CancelModal } from './CancelModal';
@@ -25,6 +26,17 @@ function BookingPortal({ settings }) {
   const openCancel = useCallback((phone = '') => setCancel({ open: true, phone: typeof phone === 'string' ? phone : '' }), []);
   const closeCancel = useCallback(() => setCancel((c) => ({ ...c, open: false })), []);
   const openCancelEmpty = useCallback(() => openCancel(''), [openCancel]);
+
+  // Link from the WhatsApp messages (/?citas=1): open «Mis citas» right away (searching with her
+  // phone if she booked on this device), then drop the parameter so a reload does not reopen it.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('citas')) return;
+    openCancel(loadContact()?.clientPhone || '');
+    params.delete('citas');
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  }, [openCancel]);
 
   const pickService = useCallback((service) => {
     setPick({ service, at: Date.now() });

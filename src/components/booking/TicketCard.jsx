@@ -30,7 +30,13 @@ function selectNode(node) {
   selection?.addRange(range);
 }
 
-export function TicketCard({ appointment, settings, onReset, headingRef }) {
+const WHATSAPP_NOTES = {
+  sent: 'Te enviamos la confirmación por WhatsApp 💬',
+  queued: 'En unos minutos te llega la confirmación por WhatsApp 💬',
+};
+
+/** whatsapp: 'sent' | 'queued' | 'off' (automatic confirmation sent by the salon). */
+export function TicketCard({ appointment, settings, whatsapp = 'off', onReset, headingRef }) {
   const toast = useToast();
   const { businessName, logoUrl, instagramUrl, phone } = settings;
   const [image, setImage] = useState({ status: 'preparing', blob: null });
@@ -132,6 +138,9 @@ export function TicketCard({ appointment, settings, onReset, headingRef }) {
           {name ? `¡Listo, ${name}! Tu cita está confirmada` : '¡Listo! Tu cita está confirmada'}
         </h2>
         <p className="mt-1 text-sm text-ink-2">Guarda tu ticket: lo necesitarás al llegar a tu cita.</p>
+        {WHATSAPP_NOTES[whatsapp] ? (
+          <p className="mt-3 inline-block rounded-2xl bg-success-soft px-4 py-2 text-sm font-semibold text-success">{WHATSAPP_NOTES[whatsapp]}</p>
+        ) : null}
       </div>
 
       <article aria-label="Ticket de tu cita" className="glass glass-strong relative mx-auto mt-5 max-w-md overflow-hidden px-5 pb-6 pt-6 sm:px-7">

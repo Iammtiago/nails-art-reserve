@@ -96,7 +96,8 @@ export function DetailsStep({ service, date, time, contact, onContactChange, rem
         clientPhone: contact.clientPhone.trim(),
         website,
       });
-      onBooked(result.appointment);
+      // whatsapp: 'sent' | 'queued' | 'off' (automatic confirmation from the salon).
+      onBooked(result.appointment, result.whatsapp);
     } catch (error) {
       setSubmitting(false);
       if (error instanceof ApiError) {

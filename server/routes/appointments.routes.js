@@ -13,6 +13,7 @@ import { env } from '../config/env.js';
 import { requireAdmin, validate } from '../middleware/index.js';
 import { cancelByClient, createAppointment, listActiveByPhone, rescheduleByClient, verifyCode } from '../services/appointment.service.js';
 import { getAvailability, getBookableDays } from '../services/availability.service.js';
+import { notifyAppointment } from '../services/notification.service.js';
 import { rateLimit } from '../services/rate-limit.service.js';
 
 export const appointmentsRouter = Router();
@@ -52,7 +53,9 @@ appointmentsRouter.post(
   validate(createAppointmentSchema),
   async (req, res) => {
     const appointment = await createAppointment(req.valid.body, { baseUrl: publicBaseUrl(req) });
-    res.status(201).json({ appointment });
+    // WhatsApp confirmation; 'sent' | 'queued' | 'off'. Never fails the booking.
+    const whatsapp = await notifyAppointment('confirmation', appointment.id);
+    res.status(201).json({ appointment, whatsapp });
   },
 );
 
@@ -64,7 +67,8 @@ appointmentsRouter.patch(
   validate(cancelByClientSchema),
   async (req, res) => {
     const appointment = await cancelByClient(req.valid.params.id, req.valid.body.phone);
-    res.json({ appointment });
+    const whatsapp = await notifyAppointment('cancelled', appointment.id);
+    res.json({ appointment, whatsapp });
   },
 );
 
@@ -77,7 +81,8 @@ appointmentsRouter.patch(
   validate(rescheduleByClientSchema),
   async (req, res) => {
     const appointment = await rescheduleByClient(req.valid.params.id, req.valid.body);
-    res.json({ appointment });
+    const whatsapp = await notifyAppointment('rescheduled', appointment.id);
+    res.json({ appointment, whatsapp });
   },
 );
 

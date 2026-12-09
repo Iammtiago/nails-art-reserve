@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays, ClipboardList, ExternalLink, LogOut, QrCode, Settings, UserCog, Users } from 'lucide-react';
+import { CalendarDays, ClipboardList, ExternalLink, LogOut, MessageCircle, QrCode, Settings, UserCog, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
@@ -23,6 +23,15 @@ export const ADMIN_NAV = [
 
 // Outside the bottom bar (five items already fill a 360 px screen): sidebar on desktop, top bar on mobile.
 const ACCOUNTS_NAV = { href: '/admin/cuentas', label: 'Cuentas', icon: UserCog };
+const WHATSAPP_NAV = { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle };
+
+// Sidebar order: WhatsApp right before Configuración, Cuentas last.
+const SIDEBAR_NAV = (() => {
+  const items = [...ADMIN_NAV];
+  const at = items.findIndex((item) => item.href === '/admin/configuracion');
+  items.splice(at < 0 ? items.length : at, 0, WHATSAPP_NAV);
+  return [...items, ACCOUNTS_NAV];
+})();
 
 function greeting(hour) {
   if (hour < 12) return 'Buenos días';
@@ -121,6 +130,7 @@ export function AdminShell({ children }) {
   const nowMinutes = settingsState.data?.now?.minutes;
   const hello = typeof nowMinutes === 'number' ? greeting(Math.floor(nowMinutes / 60)) : 'Hola';
   const accountsActive = pathname?.startsWith(ACCOUNTS_NAV.href);
+  const whatsappActive = pathname?.startsWith(WHATSAPP_NAV.href);
 
   return (
     <AdminContext.Provider value={value}>
@@ -142,7 +152,7 @@ export function AdminShell({ children }) {
             </div>
             <div aria-hidden="true" className="mx-2 mb-3 h-px bg-gradient-to-r from-white/0 via-white/20 to-white/0" />
             <nav className="-mx-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-1 [scrollbar-width:thin]" aria-label="Secciones del panel">
-              {[...ADMIN_NAV, ACCOUNTS_NAV].map((item) => (
+              {SIDEBAR_NAV.map((item) => (
                 <NavLink key={item.href} item={item} active={pathname?.startsWith(item.href)} />
               ))}
               <a href="/" target="_blank" rel="noopener noreferrer" className="mt-auto flex min-h-[44px] shrink-0 items-center gap-3 rounded-xl px-3 text-sm font-semibold text-white/75 transition hover:bg-white/10 hover:text-white">
@@ -186,6 +196,15 @@ export function AdminShell({ children }) {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
+                <Link
+                  href={WHATSAPP_NAV.href}
+                  aria-current={whatsappActive ? 'page' : undefined}
+                  className={`btn btn-sm h-11 w-11 !px-0 ${whatsappActive ? 'bg-secondary-soft text-primary-ink' : 'btn-ghost'}`}
+                  aria-label="WhatsApp"
+                  title="WhatsApp"
+                >
+                  <MessageCircle aria-hidden="true" className="h-5 w-5" />
+                </Link>
                 <Link
                   href={ACCOUNTS_NAV.href}
                   aria-current={accountsActive ? 'page' : undefined}

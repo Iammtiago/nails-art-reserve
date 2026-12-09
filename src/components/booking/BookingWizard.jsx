@@ -29,6 +29,8 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
     setRemembered(true);
   }, []);
   const [appointment, setAppointment] = useState(null);
+  // Automatic WhatsApp confirmation for the ticket screen: 'sent' | 'queued' | 'off'.
+  const [whatsapp, setWhatsapp] = useState('off');
   const wizardRef = useRef(null);
   const headingRef = useRef(null);
   const shownStep = useRef(step);
@@ -45,6 +47,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
   useEffect(() => {
     if (!pick?.service) return;
     setAppointment(null);
+    setWhatsapp('off');
     setDate(null);
     setTime(null);
     setService(pick.service);
@@ -68,10 +71,11 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
   const changeContact = useCallback((key, value) => setContact((c) => ({ ...c, [key]: value })), []);
 
   const booked = useCallback(
-    (result) => {
+    (result, whatsappStatus) => {
       saveContact(contact);
       setRemembered(true);
       setAppointment(result);
+      setWhatsapp(whatsappStatus === 'sent' || whatsappStatus === 'queued' ? whatsappStatus : 'off');
       setStep(4);
     },
     [contact],
@@ -90,6 +94,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
 
   const reset = useCallback(() => {
     setAppointment(null);
+    setWhatsapp('off');
     setService(null);
     setDate(null);
     setTime(null);
@@ -99,7 +104,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
   // Steps that need earlier choices fall back to the first step if those are missing.
   let content;
   if (step === 4 && appointment) {
-    content = <TicketCard appointment={appointment} settings={settings} onReset={reset} headingRef={headingRef} />;
+    content = <TicketCard appointment={appointment} settings={settings} whatsapp={whatsapp} onReset={reset} headingRef={headingRef} />;
   } else if (step === 3 && service && date && time) {
     content = (
       <div className="glass p-4 sm:p-6">

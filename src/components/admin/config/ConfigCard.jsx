@@ -1,7 +1,10 @@
 import { AlertCircle } from 'lucide-react';
 
-/** Glass card for one settings section, with a staggered entrance (delay capped at 300 ms). */
-export function ConfigCard({ id, icon: Icon, title, description, delay = 0, className = '', children }) {
+/**
+ * Glass card for one settings section, with a staggered entrance (delay capped at 300 ms).
+ * `aside` (optional) sits at the right of the title: a status badge, a small action.
+ */
+export function ConfigCard({ id, icon: Icon, title, description, aside = null, delay = 0, className = '', children }) {
   const titleId = `${id}-titulo`;
   return (
     <section
@@ -20,6 +23,7 @@ export function ConfigCard({ id, icon: Icon, title, description, delay = 0, clas
           </h2>
           {description ? <p className="mt-1 text-sm text-ink-2">{description}</p> : null}
         </div>
+        {aside ? <div className="shrink-0 pt-0.5">{aside}</div> : null}
       </div>
       {children}
     </section>

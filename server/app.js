@@ -10,7 +10,7 @@ import { csrfGuard, errorHandler, notFoundHandler, requireAdmin, withDb } from '
 import { adminRouter } from './routes/admin.routes.js';
 import { appointmentsRouter } from './routes/appointments.routes.js';
 import { authRouter } from './routes/auth.routes.js';
-import { jobsRouter } from './routes/jobs.routes.js';
+import { jobsRouter, markArrival } from './routes/jobs.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 
 export function createApp() {
@@ -41,6 +41,8 @@ export function createApp() {
     res.json({ ok: true });
   });
 
+  // The scheduled job's time budget starts before the database connects.
+  app.use('/api/cron', markArrival);
   app.use('/api', csrfGuard);
   app.use('/api', withDb);
   app.use('/api/auth', authRouter);

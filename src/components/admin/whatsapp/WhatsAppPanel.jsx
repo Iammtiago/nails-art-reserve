@@ -100,6 +100,7 @@ export function WhatsAppPanel({ data, setData, refresh }) {
       if (message) upsertMessage(message);
       if (message?.status === 'sent') toast.success('Mensaje enviado.');
       else if (message?.status === 'failed') toast.error(message.lastError || 'Volvió a fallar. Revisa la conexión e intenta más tarde.');
+      else if (message?.status === 'skipped') toast.info(message.lastError || 'Ya no hacía falta enviarlo.');
       else toast.info('Mensaje en cola: sale en unos segundos.');
       refresh();
     } catch (error) {

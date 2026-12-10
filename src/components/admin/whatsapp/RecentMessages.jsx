@@ -7,7 +7,7 @@ import { formatInstant } from '@/components/admin/appointments/appointmentUtils'
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/States';
-import { KIND_ICONS, KIND_LABELS, MESSAGE_STATUS, timeAgo } from './whatsappModel';
+import { KIND_ICONS, KIND_LABELS, MESSAGE_STATUS, UNCERTAIN_STATUS, timeAgo } from './whatsappModel';
 import { ChatBubble } from './WhatsAppText';
 
 function isoOrUndefined(value) {
@@ -15,8 +15,8 @@ function isoOrUndefined(value) {
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
-function StatusChip({ status }) {
-  const meta = MESSAGE_STATUS[status] || { label: status || 'Desconocido', tone: 'neutral' };
+function StatusChip({ status, uncertain }) {
+  const meta = (uncertain && UNCERTAIN_STATUS) || MESSAGE_STATUS[status] || { label: status || 'Desconocido', tone: 'neutral' };
   return (
     <Badge tone={meta.tone} className="shrink-0">
       <span className={`h-1.5 w-1.5 rounded-full bg-current ${status === 'sending' ? 'animate-pulse' : ''}`} aria-hidden="true" />
@@ -45,7 +45,7 @@ function MessageRow({ item, timezone, now, open, onToggle, retrying, disabled, o
               <span className="font-normal text-ink-3"> · </span>
               {who}
             </p>
-            <StatusChip status={item.status} />
+            <StatusChip status={item.status} uncertain={item.uncertain} />
           </div>
           <p className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-ink-3">
             {item.phone ? <span className="tabular-nums">{formatPhone(item.phone)}</span> : null}
@@ -57,7 +57,11 @@ function MessageRow({ item, timezone, now, open, onToggle, retrying, disabled, o
             {item.attempts > 1 ? <span>{item.attempts} intentos</span> : null}
           </p>
           {item.lastError && (item.status === 'failed' || item.status === 'skipped') ? (
-            <p className={`mt-1.5 flex items-start gap-1.5 text-xs font-medium ${item.status === 'failed' ? 'text-danger' : 'text-ink-2'}`}>
+            <p
+              className={`mt-1.5 flex items-start gap-1.5 text-xs font-medium ${
+                item.uncertain ? 'text-warning' : item.status === 'failed' ? 'text-danger' : 'text-ink-2'
+              }`}
+            >
               <AlertCircle aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
               {item.lastError}
             </p>

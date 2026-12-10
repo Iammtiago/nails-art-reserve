@@ -1,4 +1,5 @@
 import { APPOINTMENT_STATUS } from '../../shared/constants.js';
+import { whatsappSpellings } from '../../shared/phone.js';
 import { DATE_REASON_LABELS, checkSlot, ticksFor } from '../../shared/schedule.js';
 import { escapeRegex, nameSearchPatterns } from '../../shared/search.js';
 import { toMinutes, toTime } from '../../shared/time.js';
@@ -97,18 +98,14 @@ export async function createAppointment(input, { baseUrl }) {
   const now = businessNow(settings);
   const maxActive = settings.booking.maxActivePerPhone;
 
-  const activeCount = await Appointment.countDocuments({
-    clientPhone: input.clientPhone,
+  // Her active appointments, however her number was typed (one WhatsApp account, one limit).
+  const activeFilter = {
+    clientPhone: { $in: whatsappSpellings(input.clientPhone) },
     status: APPOINTMENT_STATUS.CONFIRMED,
     date: { $gte: now.date },
-  });
-  if (activeCount >= maxActive) {
-    throw unprocessable(
-      `Este número ya tiene ${activeCount} ${activeCount === 1 ? 'cita activa' : 'citas activas'}. ` +
-        'Cancela una o espera a ser atendida para reservar otra.',
-      'MAX_ACTIVE_REACHED',
-    );
-  }
+  };
+  const activeCount = await Appointment.countDocuments(activeFilter);
+  if (activeCount >= maxActive) throw maxActiveReached(activeCount);
 
   const occupied = await occupiedTicksOn(input.date);
   const check = checkSlot({
@@ -142,7 +139,15 @@ export async function createAppointment(input, { baseUrl }) {
     status: APPOINTMENT_STATUS.CONFIRMED,
   };
 
-  return insertBooking(base, { baseUrl });
+  return insertBooking(base, { baseUrl, activeLimit: { filter: activeFilter, max: maxActive } });
+}
+
+function maxActiveReached(activeCount) {
+  return unprocessable(
+    `Este número ya tiene ${activeCount} ${activeCount === 1 ? 'cita activa' : 'citas activas'}. ` +
+      'Cancela una o espera a ser atendida para reservar otra.',
+    'MAX_ACTIVE_REACHED',
+  );
 }
 
 /**
@@ -167,11 +172,20 @@ async function insertWithCode(doc, { baseUrl, takenError }) {
   return created.toObject();
 }
 
-async function insertBooking(base, { baseUrl }) {
+async function insertBooking(base, { baseUrl, activeLimit }) {
   const created = await insertWithCode(base, {
     baseUrl,
     takenError: conflict('Ese horario se acaba de ocupar. Elige otro, por favor.', 'SLOT_TAKEN'),
   });
+  if (activeLimit) {
+    // Bookings at the same moment all pass the count before the insert: counted again once
+    // stored, only the oldest `max` stay and the newer ones are taken back (their slot frees up).
+    const kept = await Appointment.find(activeLimit.filter, { _id: 1 }).sort({ _id: 1 }).limit(activeLimit.max).lean();
+    if (!kept.some((a) => String(a._id) === String(created._id))) {
+      await Appointment.deleteOne({ _id: created._id });
+      throw maxActiveReached(activeLimit.max);
+    }
+  }
   try {
     await recordBooking({ phone: base.clientPhone, name: base.clientName, date: base.date });
   } catch (error) {
@@ -313,6 +327,10 @@ export async function cancelByClient(id, phone) {
 const SLOT_TAKEN_MESSAGE = 'Ese horario se acaba de ocupar. Elige otro, por favor.';
 
 const CHANGED_MESSAGE = 'Esta cita cambió mientras la editabas. Vuelve a abrirla.';
+// The client moves her own appointment at most this many times (each move sends a WhatsApp);
+// after that she writes to the salon. The salon's own moves have no cap.
+export const MAX_CLIENT_RESCHEDULES = 3;
+const RESCHEDULE_LIMIT_MESSAGE = `Ya cambiaste esta cita ${MAX_CLIENT_RESCHEDULES} veces. Para moverla otra vez, escríbenos por WhatsApp y te ayudamos.`;
 const ATTENDED_MESSAGE = 'Esta cita ya fue atendida. Si la marcaste por error, toca «Quitar asistencia» primero.';
 
 /**
@@ -353,16 +371,18 @@ async function moveAppointment(current, { date, timeSlot, by }) {
       previousDate: current.date,
       previousTimeSlot: current.timeSlot,
     },
-    $inc: { rescheduleCount: 1 },
+    $inc: by === 'client' ? { rescheduleCount: 1, clientRescheduleCount: 1 } : { rescheduleCount: 1 },
   };
   if (wasCompleted) {
     update.$set.status = APPOINTMENT_STATUS.CONFIRMED;
     update.$unset = { completedAt: 1 };
   }
+  // The client's cap is part of the filter, so two moves at once cannot both get past it.
+  const underCap = by === 'client' ? { clientRescheduleCount: { $not: { $gte: MAX_CLIENT_RESCHEDULES } } } : {};
   let updated;
   try {
     updated = await Appointment.findOneAndUpdate(
-      { _id: current._id, status: current.status, holdsSlot: true, date: current.date, timeSlot: current.timeSlot },
+      { _id: current._id, status: current.status, holdsSlot: true, date: current.date, timeSlot: current.timeSlot, ...underCap },
       update,
       { returnDocument: 'after', lean: true, projection: ADMIN_PROJECTION, runValidators: true },
     );
@@ -370,7 +390,12 @@ async function moveAppointment(current, { date, timeSlot, by }) {
     if (isDuplicateKey(error)) throw conflict(SLOT_TAKEN_MESSAGE, 'SLOT_TAKEN');
     throw error;
   }
-  if (!updated) throw conflict(CHANGED_MESSAGE, 'NOT_ACTIVE');
+  if (!updated) {
+    if (by === 'client' && (await Appointment.exists({ _id: current._id, clientRescheduleCount: { $gte: MAX_CLIENT_RESCHEDULES } }))) {
+      throw unprocessable(RESCHEDULE_LIMIT_MESSAGE, 'RESCHEDULE_LIMIT');
+    }
+    throw conflict(CHANGED_MESSAGE, 'NOT_ACTIVE');
+  }
   try {
     await recordReschedule({ phone: updated.clientPhone, date: updated.date });
   } catch (error) {
@@ -398,6 +423,7 @@ export async function rescheduleByClient(id, { phone, date, timeSlot }) {
   if (hasStarted(current, now)) {
     throw unprocessable('Esa cita ya empezó o pasó. Escríbenos por WhatsApp.', 'ALREADY_STARTED');
   }
+  if ((current.clientRescheduleCount || 0) >= MAX_CLIENT_RESCHEDULES) throw unprocessable(RESCHEDULE_LIMIT_MESSAGE, 'RESCHEDULE_LIMIT');
   assertNewTime(current, date, timeSlot);
 
   const occupied = await occupiedTicksOn(date, { excludeId: current._id });

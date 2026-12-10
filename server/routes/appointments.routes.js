@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { whatsappCanonical } from '../../shared/phone.js';
 import {
   availabilityQuerySchema,
   cancelByClientSchema,
@@ -14,12 +15,22 @@ import { requireAdmin, validate } from '../middleware/index.js';
 import { cancelByClient, createAppointment, listActiveByPhone, rescheduleByClient, verifyCode } from '../services/appointment.service.js';
 import { getAvailability, getBookableDays } from '../services/availability.service.js';
 import { notifyAppointment } from '../services/notification.service.js';
-import { rateLimit } from '../services/rate-limit.service.js';
+import { rateLimit, successLimit } from '../services/rate-limit.service.js';
 
 export const appointmentsRouter = Router();
 
 const TEN_MINUTES = 10 * 60 * 1000;
 const ONE_HOUR = 60 * 60 * 1000;
+
+// Per phone too, next to the per-IP limits: nobody can aim bookings (and their WhatsApp
+// messages) at one number from many addresses. Far above what a real client ever needs. Only
+// operations that succeeded count, so failed attempts with someone's number never lock her out.
+// Keyed by WhatsApp account, so typing the number another way does not start a new count.
+const PHONE_LIMIT = 6;
+const byPhone = (field) => (req) => whatsappCanonical(req.valid.body[field]);
+const bookPhone = successLimit({ bucket: 'book-phone', limit: PHONE_LIMIT, windowMs: ONE_HOUR, message: 'Demasiadas reservas seguidas con este número.', key: byPhone('clientPhone') });
+const cancelPhone = successLimit({ bucket: 'cancel-phone', limit: PHONE_LIMIT, windowMs: ONE_HOUR, message: 'Demasiados intentos con este número.', key: byPhone('phone') });
+const reschedulePhone = successLimit({ bucket: 'reschedule-phone', limit: PHONE_LIMIT, windowMs: ONE_HOUR, message: 'Demasiados intentos con este número.', key: byPhone('phone') });
 
 function publicBaseUrl(req) {
   return env().appUrl || `${req.protocol}://${req.get('host')}`;
@@ -51,6 +62,7 @@ appointmentsRouter.post(
   '/',
   rateLimit({ bucket: 'book', limit: 12, windowMs: ONE_HOUR, message: 'Demasiadas reservas seguidas.' }),
   validate(createAppointmentSchema),
+  bookPhone.check,
   async (req, res) => {
     const appointment = await createAppointment(req.valid.body, { baseUrl: publicBaseUrl(req) });
     // WhatsApp confirmation; 'sent' | 'queued' | 'off'. Never fails the booking.
@@ -65,6 +77,7 @@ appointmentsRouter.patch(
   rateLimit({ bucket: 'cancel', limit: 15, windowMs: TEN_MINUTES, message: 'Demasiados intentos.' }),
   validate(idParamSchema, 'params'),
   validate(cancelByClientSchema),
+  cancelPhone.check,
   async (req, res) => {
     const appointment = await cancelByClient(req.valid.params.id, req.valid.body.phone);
     const whatsapp = await notifyAppointment('cancelled', appointment.id);
@@ -79,6 +92,7 @@ appointmentsRouter.patch(
   rateLimit({ bucket: 'reschedule', limit: 15, windowMs: TEN_MINUTES, message: 'Demasiados intentos.' }),
   validate(idParamSchema, 'params'),
   validate(rescheduleByClientSchema),
+  reschedulePhone.check,
   async (req, res) => {
     const appointment = await rescheduleByClient(req.valid.params.id, req.valid.body);
     const whatsapp = await notifyAppointment('rescheduled', appointment.id);

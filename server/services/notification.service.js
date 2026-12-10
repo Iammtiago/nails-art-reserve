@@ -4,15 +4,22 @@
 // (/api/cron/whatsapp, every 10 minutes) while it is still useful.
 //
 // Nothing here ever breaks a booking: notifyAppointment never throws.
+//
+// A message is never sent twice by itself: when a send times out, or a run dies in the middle of
+// one, nobody knows whether WhatsApp got it. Those stay «failed» with «No sabemos si llegó…» and
+// only go out again with «Reintentar» in the panel.
 
 import { APPOINTMENT_STATUS } from '../../shared/constants.js';
+import { whatsappSpellings } from '../../shared/phone.js';
 import { addDays, diffDays, toMinutes } from '../../shared/time.js';
 import {
+  REMINDER_MIN_MINUTES_LEFT,
   cancelledMessage,
   confirmationMessage,
   reminderMessage,
   rescheduledMessage,
   testMessage,
+  willGetReminder,
 } from '../../shared/whatsapp-messages.js';
 import { env } from '../config/env.js';
 import { currentInstant } from '../lib/clock.js';
@@ -24,13 +31,35 @@ import { businessNow, getSettingsDoc, notificationPrefs } from './settings.servi
 export const MAX_ATTEMPTS = 4;
 const LOCK_MS = 60_000;
 const HOUR_MS = 60 * 60 * 1000;
-// A reminder is not sent with less than this left: it would arrive too late to help.
-const REMINDER_MIN_MINUTES_LEFT = 10;
-// If she booked (or moved) this close to the reminder time, the confirmation already did its job.
-const REMINDER_NOTICE_MARGIN = 30;
-// Time budget for one scheduled run, well under the function limit (15 s).
-const RUN_BUDGET_MS = 9_000;
+const SEND_TIMEOUT_MS = 8_000;
+// The scheduled run ends this long after its request arrived, 2 s before the function limit
+// (maxDuration 15 s in vercel.json). A send only starts with enough time left, and its timeout
+// is cut so the send and its DB write fit before the deadline.
+const RUN_DEADLINE_MS = 13_000;
+// The shortest wait a scheduled send gets: a slow but healthy host answers within it. With less
+// time left the message waits for the next run (nothing has left the server yet) instead of
+// going out with a timeout so short that it ends as «No sabemos si llegó».
+const MIN_SEND_TIMEOUT_MS = 4_000;
+const SEND_MARGIN_MS = 1_500;
+const MIN_TIME_TO_SEND_MS = MIN_SEND_TIMEOUT_MS + SEND_MARGIN_MS;
+// What deliver keeps free before the deadline for its DB write after the send.
+const DEADLINE_MARGIN_MS = 1_000;
+// Inside a booking, cancel or reschedule request: a quick look at the connection, then the send.
+// A sleeping or unlinked WhatsApp waits in the outbox for the scheduled job, so the client never
+// waits long; a linked one gets enough time that normal latency never ends as «No sabemos si llegó».
+const INLINE_PROBE_TIMEOUT_MS = 1_500;
+const INLINE_SEND_TIMEOUT_MS = 7_000;
 const MAX_PER_RUN = 15;
+// Appointment notices one number may get in 24 h: the public routes can never be used to flood a
+// phone from the salon's WhatsApp (that gets the number banned). Once a number reaches it, its
+// reminders stop too.
+const MAX_NOTICES_PER_PHONE_PER_DAY = 6;
+const NOTICE_KINDS = ['confirmation', 'rescheduled', 'cancelled'];
+
+const UNCERTAIN_ERROR = 'No sabemos si llegó (WhatsApp tardó en responder). Revisa el chat antes de reintentar.';
+const INTERRUPTED_ERROR = 'No sabemos si llegó (el envío se cortó a la mitad). Revisa el chat antes de reintentar.';
+const CAPPED_ERROR = `No se envió: este número ya recibió ${MAX_NOTICES_PER_PHONE_PER_DAY} avisos en 24 horas (límite contra abusos).`;
+const REMINDER_WITHHELD_ERROR = 'No se envió: tampoco se le envió la confirmación de esta cita (límite contra abusos).';
 
 const KIND_PREF = { confirmation: 'confirmations', reminder: 'reminders', rescheduled: 'changes', cancelled: 'changes' };
 
@@ -45,15 +74,27 @@ function minutesUntil(appointment, now) {
   return diffDays(now.date, appointment.date) * 1440 + toMinutes(appointment.timeSlot) - now.minutes;
 }
 
+/** Minutes since she booked the appointment or last moved it. */
+function minutesSinceChange(appointment) {
+  const changedAt = new Date(appointment.rescheduledAt || appointment.createdAt).getTime();
+  if (Number.isNaN(changedAt)) return 0;
+  // Whole minutes on both ends, like businessNow: with minutesUntil the notice adds up to
+  // start - changedAt whatever the seconds of the check, so the confirmation's promise and the
+  // job's decision always agree.
+  return Math.max(0, Math.floor(currentInstant().getTime() / 60_000) - Math.floor(changedAt / 60_000));
+}
+
 function buildText(kind, appointment, { settings, prefs, now }) {
   const common = { businessName: settings.businessName, appointment, appUrl: env().appUrl, prefs };
+  // With the timing, confirmation and change notices promise the reminder only if it will go out.
+  const timing = { minutesLeft: minutesUntil(appointment, now), minutesSinceBooked: minutesSinceChange(appointment) };
   switch (kind) {
     case 'confirmation':
-      return confirmationMessage(common);
+      return confirmationMessage({ ...common, ...timing });
     case 'reminder':
-      return reminderMessage({ ...common, today: now.date, minutesLeft: minutesUntil(appointment, now) });
+      return reminderMessage({ ...common, today: now.date, minutesLeft: timing.minutesLeft });
     case 'rescheduled':
-      return rescheduledMessage(common);
+      return rescheduledMessage({ ...common, ...timing });
     case 'cancelled':
       return cancelledMessage(common);
     default:
@@ -64,10 +105,12 @@ function buildText(kind, appointment, { settings, prefs, now }) {
 /** Until when a message is worth sending. */
 function expiryFor(kind, appointment, now) {
   const instant = currentInstant().getTime();
-  const untilStart = Math.max(0, minutesUntil(appointment, now)) * 60_000;
-  if (kind === 'reminder') return new Date(instant + untilStart);
+  const left = minutesUntil(appointment, now);
+  // A reminder with less than REMINDER_MIN_MINUTES_LEFT to go would arrive too late to help. It is
+  // sendable through the last whole minute with that much left (deliver checks the exact rule).
+  if (kind === 'reminder') return new Date(instant + Math.max(0, left - REMINDER_MIN_MINUTES_LEFT + 1) * 60_000);
   // Confirmations and change notices: a few hours, never past the appointment start.
-  return new Date(instant + Math.min(6 * HOUR_MS, Math.max(untilStart, 30 * 60_000)));
+  return new Date(instant + Math.min(6 * HOUR_MS, Math.max(0, left) * 60_000));
 }
 
 /** One message per appointment event: a reminder or notice for each date and time exists once. */
@@ -92,56 +135,169 @@ function stillValid(notification, appointment) {
 }
 
 /**
- * Takes the message for this process (so the request and the scheduled job never both send it),
- * sends it, and records the outcome.
- * @returns {Promise<'sent'|'failed'|'skipped'|'busy'>}
+ * A reschedule notice describes one move (its key carries the move count): it is rebuilt from
+ * the appointment only while that move is still the latest, otherwise «Antes:» would be wrong.
  */
-async function deliver(notificationId) {
-  const now = currentInstant();
+function rebuildable(notification, appointment) {
+  return notification.kind !== 'rescheduled' || notification.key === keyFor('rescheduled', appointment);
+}
+
+/** Gives a claimed message back untouched (nothing was sent): the attempt does not count. */
+async function handBack(claimed) {
+  try {
+    await Notification.updateOne(
+      { _id: claimed._id, status: 'sending' },
+      { $set: { status: claimed.attempts > 1 ? 'failed' : 'pending' }, $inc: { attempts: -1 }, $unset: { lockedUntil: 1 } },
+    );
+  } catch (error) {
+    console.error('[whatsapp] could not hand a message back', error);
+  }
+}
+
+async function skip(notification, reason) {
+  await Notification.updateOne({ _id: notification._id }, { $set: { status: 'skipped', lastError: reason }, $unset: { lockedUntil: 1 } });
+  return 'skipped';
+}
+
+/**
+ * Takes the message for this process (so the request and the scheduled job never both send it),
+ * rebuilds it from the appointment as it is now (time left, «Hoy/Mañana», a corrected phone or
+ * name), sends it, and records the outcome.
+ * @param {{ timeoutMs?: number, deadline?: number, settings?: object, manual?: boolean }} [options]
+ *   timeoutMs: longest wait for Evolution; deadline: instant (ms) by which the send must be over;
+ *   manual: «Reintentar» from the panel, the only way an uncertain message goes out again.
+ * @returns {Promise<'sent'|'failed'|'gave_up'|'uncertain'|'skipped'|'busy'|'later'>}
+ *   failed: the job tries it again; gave_up: not again by itself (no WhatsApp, or out of
+ *   attempts); uncertain: it may have arrived («Reintentar» only); later: too little time
+ *   before the deadline, handed back untouched for the next run.
+ */
+async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, settings: knownSettings, manual = false } = {}) {
+  const instant = currentInstant();
+  // A «sending» row is never taken again (see settleInterrupted), and an uncertain one only by hand.
   const claimed = await Notification.findOneAndUpdate(
     {
       _id: notificationId,
       attempts: { $lt: MAX_ATTEMPTS },
-      expiresAt: { $gt: now },
-      $or: [{ status: { $in: ['pending', 'failed'] } }, { status: 'sending', lockedUntil: { $lt: now } }],
+      expiresAt: { $gt: instant },
+      status: { $in: ['pending', 'failed'] },
+      ...(manual ? {} : { uncertain: { $ne: true } }),
     },
-    { $set: { status: 'sending', lockedUntil: new Date(now.getTime() + LOCK_MS) }, $inc: { attempts: 1 } },
+    { $set: { status: 'sending', lockedUntil: new Date(instant.getTime() + LOCK_MS), uncertain: false }, $inc: { attempts: 1 } },
     { returnDocument: 'after', lean: true },
   );
   if (!claimed) return 'busy';
 
-  if (claimed.appointmentId) {
-    const appointment = await Appointment.findById(claimed.appointmentId, { status: 1, date: 1, timeSlot: 1 }).lean();
-    if (!stillValid(claimed, appointment)) {
-      await Notification.updateOne({ _id: claimed._id }, { $set: { status: 'skipped', lastError: 'La cita cambió antes del envío.' }, $unset: { lockedUntil: 1 } });
-      return 'skipped';
+  let { phone, text } = claimed;
+  // Up to sendText nothing has left this server: if anything here fails (a DB blip), the message
+  // is handed back as it was, so the job sends it later instead of leaving it «sending» (which
+  // would end as «No sabemos si llegó» and never go out).
+  try {
+    if (claimed.appointmentId) {
+      const appointment = await Appointment.findById(claimed.appointmentId, { qrDataUrl: 0, occupiedTicks: 0 }).lean();
+      if (!stillValid(claimed, appointment)) return await skip(claimed, 'La cita cambió antes del envío.');
+      const settings = knownSettings || (await getSettingsDoc());
+      const now = businessNow(settings);
+      if (claimed.kind === 'reminder' && minutesUntil(appointment, now) < REMINDER_MIN_MINUTES_LEFT) {
+        return await skip(claimed, 'Ya era muy tarde para el recordatorio: la cita empezaba en minutos.');
+      }
+      if (claimed.kind !== 'reminder' && minutesUntil(appointment, now) <= 0) {
+        return await skip(claimed, 'La cita ya había empezado: el aviso ya no servía.');
+      }
+      if (rebuildable(claimed, appointment)) text = buildText(claimed.kind, appointment, { settings, prefs: notificationPrefs(settings), now });
+      // The panel may have corrected her number: never send it to the old one.
+      phone = appointment.clientPhone || phone;
+      const clientName = appointment.clientName || claimed.clientName;
+      if (text !== claimed.text || phone !== claimed.phone || clientName !== claimed.clientName) {
+        // The panel shows what was really sent, and to whom.
+        await Notification.updateOne({ _id: claimed._id }, { $set: { text, phone, clientName } });
+      }
+    }
+  } catch (error) {
+    console.error('[whatsapp] could not prepare the message; it waits for the next run', error);
+    await handBack(claimed);
+    return 'failed';
+  }
+
+  let wait = timeoutMs;
+  if (deadline !== undefined) {
+    wait = Math.min(wait, deadline - currentInstant().getTime() - DEADLINE_MARGIN_MS);
+    if (wait < MIN_SEND_TIMEOUT_MS) {
+      // Nothing has left this server: hand it back as it was for the next run, instead of a send
+      // too short to wait for the answer.
+      await handBack(claimed);
+      return 'later';
     }
   }
 
+  let providerId = null;
   try {
-    const { id } = await sendText(claimed.phone, claimed.text);
-    await Notification.updateOne(
-      { _id: claimed._id },
-      { $set: { status: 'sent', sentAt: currentInstant(), providerMessageId: id || undefined, lastError: '' }, $unset: { lockedUntil: 1 } },
-    );
-    return 'sent';
+    ({ id: providerId } = await sendText(phone, text, { timeoutMs: wait }));
   } catch (error) {
-    const permanent = error instanceof EvolutionError && !error.retryable;
-    const message = error instanceof EvolutionError || error?.status ? error.message : 'Error inesperado al enviar.';
+    // Timed out after it left: it may have arrived. Never resent by itself, only with «Reintentar»
+    // (the uncertain flag keeps the job away; attempts stays the real count of sends).
+    const uncertain = error instanceof EvolutionError && error.ambiguous;
+    const permanent = !uncertain && error instanceof EvolutionError && !error.retryable;
+    const message = uncertain ? UNCERTAIN_ERROR : error instanceof EvolutionError || error?.status ? error.message : 'Error inesperado al enviar.';
     if (!(error instanceof EvolutionError)) console.error('[whatsapp] unexpected send error', error);
     await Notification.updateOne(
       { _id: claimed._id },
       {
-        $set: { status: 'failed', lastError: String(message).slice(0, 500), ...(permanent ? { attempts: MAX_ATTEMPTS } : {}) },
+        $set: { status: 'failed', lastError: String(message).slice(0, 500), uncertain, ...(permanent ? { attempts: MAX_ATTEMPTS } : {}) },
         $unset: { lockedUntil: 1 },
       },
     );
-    return 'failed';
+    if (uncertain) return 'uncertain';
+    return permanent || claimed.attempts >= MAX_ATTEMPTS ? 'gave_up' : 'failed';
   }
+
+  // Recorded apart from the send: if this write fails the row stays «sending» and later becomes
+  // «No sabemos si llegó»; it is never sent again by itself.
+  try {
+    await Notification.updateOne(
+      { _id: claimed._id },
+      { $set: { status: 'sent', sentAt: currentInstant(), providerMessageId: providerId || undefined, lastError: '', uncertain: false }, $unset: { lockedUntil: 1 } },
+    );
+  } catch (error) {
+    console.error('[whatsapp] sent, but could not record it', error);
+  }
+  return 'sent';
 }
 
-/** Stores the message (once per key). Returns its id, or null when it already existed. */
-async function enqueue(kind, appointment, context) {
+/**
+ * A run killed in the middle of a send (function time limit) leaves its message «sending» with an
+ * expired lock. It may have gone out, so it is never resent by itself: «Reintentar» only.
+ */
+async function settleInterrupted(instant) {
+  await Notification.updateMany(
+    { status: 'sending', lockedUntil: { $lt: instant } },
+    { $set: { status: 'failed', lastError: INTERRUPTED_ERROR, uncertain: true }, $unset: { lockedUntil: 1 } },
+  );
+}
+
+/**
+ * Has this number already had its share of appointment notices today? Withheld ones (skipped)
+ * and the salon's own (from the panel) do not count. `includingOwn`: the caller's own notice is
+ * already stored and counted.
+ */
+async function tooManyNotices(phone, { includingOwn = false } = {}) {
+  const since = new Date(currentInstant().getTime() - 24 * HOUR_MS);
+  const count = await Notification.countDocuments({
+    // However the number was typed: one WhatsApp account, one cap.
+    phone: { $in: whatsappSpellings(phone) },
+    kind: { $in: NOTICE_KINDS },
+    status: { $ne: 'skipped' },
+    bySalon: { $ne: true },
+    createdAt: { $gte: since },
+  });
+  return includingOwn ? count > MAX_NOTICES_PER_PHONE_PER_DAY : count >= MAX_NOTICES_PER_PHONE_PER_DAY;
+}
+
+/**
+ * Stores the message (once per key). Returns its id, or null when it already existed.
+ * `withheld`: stored as skipped with that reason, so the panel shows it was not sent.
+ * `bySalon`: sent because the salon acted from the panel (not counted toward the cap).
+ */
+async function enqueue(kind, appointment, context, { withheld, bySalon } = {}) {
   try {
     const doc = await Notification.create({
       key: keyFor(kind, appointment),
@@ -153,6 +309,8 @@ async function enqueue(kind, appointment, context) {
       phone: appointment.clientPhone,
       text: buildText(kind, appointment, context),
       expiresAt: expiryFor(kind, appointment, context.now),
+      ...(withheld ? { status: 'skipped', lastError: withheld } : {}),
+      ...(bySalon ? { bySalon: true } : {}),
     });
     return doc._id;
   } catch (error) {
@@ -161,13 +319,25 @@ async function enqueue(kind, appointment, context) {
   }
 }
 
+/** A notice the per-number cap stops: logged in the panel as not sent. */
+async function withholdCapped(kind, appointment, context) {
+  if (await enqueue(kind, appointment, context, { withheld: CAPPED_ERROR })) {
+    console.warn(`[whatsapp] ${kind} not sent: too many notices to one number in 24 h`);
+  }
+}
+
 /**
  * Sends the WhatsApp for an appointment event right away (with retries by the scheduled job).
  * Never throws: a WhatsApp problem must never undo or fail a booking.
  * @param {'confirmation'|'rescheduled'|'cancelled'} kind
- * @returns {Promise<'sent'|'queued'|'off'>} what the caller can tell the user
+ * @param {string} appointmentId
+ * @param {{ bySalon?: boolean }} [options] bySalon: the salon acted from the panel (behind the
+ *   login, so the per-number cap does not apply and its notices do not count toward it)
+ * @returns {Promise<'sent'|'queued'|'unknown'|'off'>} what the caller can tell the user:
+ *   queued: the job sends it soon; unknown (salon only): it may or may not have arrived, check
+ *   the chat; off: nothing will go out
  */
-export async function notifyAppointment(kind, appointmentId) {
+export async function notifyAppointment(kind, appointmentId, { bySalon = false } = {}) {
   try {
     if (!whatsappConfigured()) return 'off';
     const settings = await getSettingsDoc();
@@ -178,13 +348,45 @@ export async function notifyAppointment(kind, appointmentId) {
     const now = businessNow(settings);
     // Nothing to say about an appointment that already started (e.g. the panel tidying up the past).
     if (minutesUntil(appointment, now) <= 0) return 'off';
-    const id = await enqueue(kind, appointment, { settings, prefs, now });
+    const context = { settings, prefs, now };
+    if (!bySalon && (await tooManyNotices(appointment.clientPhone))) {
+      await withholdCapped(kind, appointment, context);
+      return 'off';
+    }
+    const id = await enqueue(kind, appointment, context, { bySalon });
     if (!id) return 'queued';
-    return (await deliver(id)) === 'sent' ? 'sent' : 'queued';
+    // Counted again once stored: requests at the same moment all pass the check above, and only
+    // those still within the cap with themselves counted may go out.
+    if (!bySalon && (await tooManyNotices(appointment.clientPhone, { includingOwn: true }))) {
+      console.warn(`[whatsapp] ${kind} not sent: too many notices to one number in 24 h`);
+      await Notification.updateOne({ _id: id, status: 'pending' }, { $set: { status: 'skipped', lastError: CAPPED_ERROR } });
+      return 'off';
+    }
+    // A quick look first: a sleeping or unlinked WhatsApp must not hold the request. The message
+    // waits in the outbox and the scheduled job sends it.
+    let state;
+    try {
+      state = await connectionState({ timeoutMs: INLINE_PROBE_TIMEOUT_MS });
+    } catch {
+      state = 'unreachable';
+    }
+    if (state !== 'open') return 'queued';
+    const outcome = await deliver(id, { timeoutMs: INLINE_SEND_TIMEOUT_MS, settings });
+    if (outcome === 'sent') return 'sent';
+    // Only a message the job will still send is «on its way».
+    if (outcome === 'failed' || outcome === 'busy') return 'queued';
+    if (outcome === 'uncertain' && bySalon) return 'unknown';
+    return 'off';
   } catch (error) {
     console.error(`[whatsapp] could not notify ${kind}`, error);
     return 'queued';
   }
+}
+
+/** Was the notice for the appointment's current time stopped by the per-number cap? */
+async function noticeWithheld(appointment) {
+  const key = appointment.rescheduleCount ? keyFor('rescheduled', appointment) : keyFor('confirmation', appointment);
+  return Boolean(await Notification.exists({ key, status: 'skipped', lastError: CAPPED_ERROR }));
 }
 
 /** Confirmed appointments starting soon that still need their reminder; queues them. */
@@ -195,16 +397,24 @@ async function queueDueReminders({ settings, prefs, now }) {
     { kind: { $ne: 'block' }, status: APPOINTMENT_STATUS.CONFIRMED, date: { $in: dates } },
     { qrDataUrl: 0, occupiedTicks: 0 },
   ).lean();
-  const nowMs = currentInstant().getTime();
   let queued = 0;
   for (const appointment of candidates) {
     if (!appointment.clientPhone) continue;
     const left = minutesUntil(appointment, now);
-    if (left < REMINDER_MIN_MINUTES_LEFT || left > window) continue;
-    // Minutes between when she booked (or last moved it) and the start.
-    const changedAt = new Date(appointment.rescheduledAt || appointment.createdAt).getTime();
-    const notice = left + Math.max(0, (nowMs - changedAt) / 60_000);
-    if (notice < window + REMINDER_NOTICE_MARGIN) continue;
+    if (left > window) continue;
+    // Same rule the confirmation used to promise it (too late, or booked too close to the start).
+    if (!willGetReminder({ minutesLeft: left, minutesSinceBooked: minutesSinceChange(appointment), prefs })) continue;
+    // Her confirmation (or the notice of her last move) was withheld by the cap: e.g. a burst of
+    // bookings aimed at one number. Its reminder is withheld too, or the flood would only be late.
+    if (await noticeWithheld(appointment)) {
+      await enqueue('reminder', appointment, { settings, prefs, now }, { withheld: REMINDER_WITHHELD_ERROR });
+      continue;
+    }
+    // A number that already got its share of notices (e.g. book/cancel loops) gets no reminders either.
+    if (await tooManyNotices(appointment.clientPhone)) {
+      await withholdCapped('reminder', appointment, { settings, prefs, now });
+      continue;
+    }
     if (await enqueue('reminder', appointment, { settings, prefs, now })) queued += 1;
   }
   return queued;
@@ -212,11 +422,13 @@ async function queueDueReminders({ settings, prefs, now }) {
 
 /**
  * The scheduled job: queues due reminders, then sends what is pending (new reminders and
- * retries of failed messages), within a time budget. Also reports the WhatsApp connection,
- * which keeps a free Evolution host awake.
+ * retries of failed messages) before a deadline counted from when the request arrived, so the
+ * function always ends before its time limit. Also reports the WhatsApp connection.
+ * @param {{ startedAt?: number }} [options] instant (ms) when the request arrived
  */
-export async function runWhatsAppJob() {
-  const started = Date.now();
+export async function runWhatsAppJob({ startedAt = currentInstant().getTime() } = {}) {
+  const deadline = startedAt + RUN_DEADLINE_MS;
+  const remaining = () => deadline - currentInstant().getTime();
   if (!whatsappConfigured()) return { ok: true, skipped: 'not_configured' };
   const settings = await getSettingsDoc();
   const prefs = notificationPrefs(settings);
@@ -224,7 +436,7 @@ export async function runWhatsAppJob() {
 
   let connection = 'unknown';
   try {
-    connection = await connectionState();
+    connection = await connectionState({ timeoutMs: Math.max(500, Math.min(6_000, remaining() - 1_000)) });
   } catch (error) {
     connection = 'unreachable';
     console.error('[whatsapp] connection check failed', error?.message);
@@ -233,27 +445,39 @@ export async function runWhatsAppJob() {
   const now = businessNow(settings);
   const remindersQueued = prefs.reminders ? await queueDueReminders({ settings, prefs, now }) : 0;
 
+  const instant = currentInstant();
+  await settleInterrupted(instant);
+
   const result = { ok: true, connection, remindersQueued, sent: 0, failed: 0, skipped: 0, expired: 0 };
   // With WhatsApp down every send would only burn an attempt: keep them for the next run.
   if (connection !== 'open' && connection !== 'unknown') return result;
 
-  const instant = currentInstant();
   const due = await Notification.find(
-    {
-      attempts: { $lt: MAX_ATTEMPTS },
-      expiresAt: { $gt: instant },
-      $or: [{ status: { $in: ['pending', 'failed'] } }, { status: 'sending', lockedUntil: { $lt: instant } }],
-    },
-    { _id: 1 },
+    { attempts: { $lt: MAX_ATTEMPTS }, expiresAt: { $gt: instant }, status: { $in: ['pending', 'failed'] }, uncertain: { $ne: true } },
+    { _id: 1, kind: 1 },
   )
     .sort({ expiresAt: 1 })
     .limit(MAX_PER_RUN)
     .lean();
+  // Notices before reminders, so after an outage her confirmation never arrives after the
+  // reminder (the sort is stable: expiry order holds inside each group).
+  due.sort((a, b) => (a.kind === 'reminder') - (b.kind === 'reminder'));
 
   for (const { _id } of due) {
-    if (Date.now() - started > RUN_BUDGET_MS) break;
-    const outcome = await deliver(_id);
-    if (outcome in result) result[outcome] += 1;
+    const left = remaining();
+    // Too little time to send and record it before the function limit: the next run takes it.
+    if (left < MIN_TIME_TO_SEND_MS) break;
+    let outcome;
+    try {
+      outcome = await deliver(_id, { timeoutMs: Math.min(SEND_TIMEOUT_MS, left - SEND_MARGIN_MS), deadline, settings });
+    } catch (error) {
+      // One bad message never ends the run for the rest.
+      console.error('[whatsapp] could not deliver a message', error);
+      outcome = 'failed';
+    }
+    if (outcome === 'later') break;
+    const counter = outcome === 'uncertain' || outcome === 'gave_up' ? 'failed' : outcome;
+    if (counter in result) result[counter] += 1;
   }
   return result;
 }
@@ -269,6 +493,8 @@ export function serializeNotification(n) {
     status: n.status,
     attempts: n.attempts || 0,
     lastError: n.lastError || '',
+    // It may or may not have arrived (timeout or interrupted send): check the chat before «Reintentar».
+    uncertain: n.status === 'failed' && Boolean(n.uncertain),
     sentAt: n.sentAt || null,
     createdAt: n.createdAt,
     text: n.text,
@@ -327,6 +553,7 @@ export async function sendTestMessage(phone) {
   await deliver(doc._id);
   const result = await Notification.findById(doc._id).lean();
   if (result.status !== 'sent') {
+    if (result.uncertain) throw new AppError(502, result.lastError, { code: 'WHATSAPP_TIMEOUT' });
     const noWhatsApp = /no tiene WhatsApp/.test(result.lastError);
     throw new AppError(noWhatsApp ? 422 : 502, noWhatsApp ? 'Ese número no tiene WhatsApp.' : `No se pudo enviar: ${result.lastError}`, {
       code: noWhatsApp ? 'NO_WHATSAPP' : 'WHATSAPP_SEND_FAILED',
@@ -341,7 +568,10 @@ export async function retryNotification(id) {
   if (!existing) throw notFound('Ese mensaje no existe.');
   if (existing.status !== 'failed') throw unprocessable('Solo se reintentan los mensajes que fallaron.', 'NOT_FAILED');
   if (existing.expiresAt <= currentInstant()) throw unprocessable('Ese mensaje ya no tiene sentido enviarlo (la cita ya pasó).', 'EXPIRED');
+  // One more attempt now, also for those the job never resends by itself (no WhatsApp: attempts
+  // at the maximum; «No sabemos si llegó»: only by hand). If it then fails cleanly, the job keeps
+  // the retries it has left.
   await Notification.updateOne({ _id: id }, { $set: { attempts: Math.min(existing.attempts, MAX_ATTEMPTS - 1) } });
-  await deliver(id);
+  await deliver(id, { manual: true });
   return serializeNotification(await Notification.findById(id).lean());
 }

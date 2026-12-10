@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { DEFAULT_SETTINGS, BOOKING_CODE_ALPHABET } from '../constants.js';
 import { addDays, dayOfWeek, diffDays, nowInTimezone, parseTypedTime, partsToTime, startOfWeek } from '../time.js';
 import { candidateStarts, checkSlot, computeAvailability, daySegments, ticksFor } from '../schedule.js';
-import { formatPhone, normalizePhone } from '../phone.js';
+import { formatPhone, normalizePhone, whatsappCanonical, whatsappSpellings } from '../phone.js';
 import { buildThemeTokens, contrastRatio, paletteReport } from '../color.js';
 import { accountSchema, changePasswordSchema, createAppointmentSchema, settingsUpdateSchema, verifySchema } from '../schemas.js';
 import { formatDateLong, formatTime } from '../format.js';
@@ -133,6 +133,36 @@ describe('phone', () => {
     assert.equal(normalizePhone('58 414 7368595'), '584147368595');
     assert.equal(normalizePhone('+57 300 123 4567'), '573001234567');
     assert.equal(normalizePhone('0212-5551234'), '582125551234');
+  });
+
+  it('stores numbers as typed (data saved before keeps matching)', () => {
+    assert.equal(normalizePhone('+54 9 11 1234 5678'), '5491112345678');
+    assert.equal(normalizePhone('+52 1 55 1234 5678'), '5215512345678');
+    assert.equal(normalizePhone('+55 31 9 8123 4567'), '5531981234567');
+  });
+
+  it('gives one WhatsApp account one spelling for limits (as Evolution builds its chat id)', () => {
+    const canon = (p) => whatsappCanonical(normalizePhone(p));
+    // Mexico and Argentina: the digit after the country code is dropped from 13-digit numbers.
+    assert.equal(canon('+52 1 55 1234 5678'), '525512345678');
+    assert.equal(canon('+52 55 1234 5678'), '525512345678');
+    assert.equal(canon('+54 9 11 1234 5678'), '541112345678');
+    assert.equal(canon('+54 11 1234 5678'), '541112345678');
+    // Brazil: the extra mobile digit goes only where Evolution drops it (area 31+, number 7-9).
+    assert.equal(canon('+55 31 9 8123 4567'), '553181234567');
+    assert.equal(canon('+55 31 8123 4567'), '553181234567');
+    assert.equal(canon('+55 11 9 8123 4567'), '5511981234567');
+    assert.equal(canon('+55 31 9 6123 4567'), '5531961234567');
+    assert.equal(canon('0414 123 4567'), '584141234567');
+    // Every stored spelling of one account folds back to it.
+    for (const typed of ['+52 1 55 1234 5678', '+54 9 11 1234 5678', '+55 31 9 8123 4567', '0414 123 4567']) {
+      const stored = normalizePhone(typed);
+      const all = whatsappSpellings(stored);
+      assert.ok(all.includes(stored), typed);
+      assert.ok(all.includes(whatsappCanonical(stored)), typed);
+      for (const s of all) assert.equal(whatsappCanonical(s), whatsappCanonical(stored), s);
+    }
+    assert.deepEqual(whatsappSpellings('584141234567'), ['584141234567']);
   });
 
   it('rejects malformed numbers', () => {

@@ -41,3 +41,43 @@ export function rateLimit({ bucket, limit, windowMs, message = 'Demasiadas solic
     return next();
   };
 }
+
+/** Takes back one hit counted at `resetAt` (same window as when it was counted). */
+async function unhit(key, windowMs, resetAt) {
+  const { id } = windowKey(key, windowMs, resetAt - windowMs);
+  await RateLimit.updateOne({ key: id, count: { $gt: 0 } }, { $inc: { count: -1 } });
+}
+
+/**
+ * A limit where only successful requests count. `check` (middleware) counts the request at once,
+ * so requests at the same moment can never get past the limit together; it takes the hit back
+ * when it refuses and when the request ends with an error. `key(req)` says who is counted; one
+ * read from the validated body (e.g. the phone) goes after validate(). Failed attempts (a wrong
+ * id, a taken slot) never use up someone else's quota, e.g. a phone's.
+ */
+export function successLimit({ bucket, limit, windowMs, message = 'Demasiadas solicitudes.', key }) {
+  const id = (req) => `${bucket}:${key(req)}`;
+  const release = async (counterKey, resetAt) => {
+    try {
+      await unhit(counterKey, windowMs, resetAt);
+    } catch (error) {
+      console.error(`[rate-limit] could not release ${bucket}`, error);
+    }
+  };
+  return {
+    check: async (req, res, next) => {
+      if (!env().rateLimitsEnabled) return next();
+      const counterKey = id(req);
+      const { count, resetAt } = await hit(counterKey, windowMs);
+      if (count > limit) {
+        await release(counterKey, resetAt);
+        throw tooMany(message, resetAt);
+      }
+      // Only successes count: a request that ends in an error gives its hit back.
+      res.once('finish', () => {
+        if (res.statusCode >= 400) release(counterKey, resetAt);
+      });
+      return next();
+    },
+  };
+}

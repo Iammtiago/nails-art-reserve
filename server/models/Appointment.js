@@ -49,6 +49,8 @@ const appointmentSchema = new Schema(
     previousDate: { type: String, match: DATE_RE },
     previousTimeSlot: { type: String, match: TIME_RE },
     rescheduleCount: { type: Number, min: 0 },
+    // Moves the client made herself (capped); the salon's moves only count in rescheduleCount.
+    clientRescheduleCount: { type: Number, min: 0 },
   },
   { timestamps: true },
 );

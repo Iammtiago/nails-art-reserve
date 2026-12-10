@@ -73,6 +73,18 @@ export function buildThemeTokens(colors = DEFAULT_THEME) {
   const primaryText = ensureContrast(c.primary, bg);
   const accentText = ensureContrast(c.accent, bg);
   const surface = mix('#FFFFFF', bg, 0.72);
+  const onPrimary = readableOn(c.primary, text);
+  // Secondary text on the primary band: as soft as possible while keeping 4.5:1.
+  let onPrimary2 = onPrimary;
+  for (let w = 0.76; w < 1; w += 0.02) {
+    const candidate = mix(onPrimary, c.primary, w);
+    if (contrastRatio(candidate, c.primary) >= 4.5) {
+      onPrimary2 = candidate;
+      break;
+    }
+  }
+  // Hover moves the fill away from its text colour, so contrast can only grow.
+  const primaryHover = mix(c.primary, onPrimary === '#FFFFFF' ? '#000000' : '#FFFFFF', 0.86);
 
   const tokens = {
     '--color-primary': c.primary,
@@ -89,7 +101,9 @@ export function buildThemeTokens(colors = DEFAULT_THEME) {
     '--color-text-3': text3,
     '--color-primary-ink': primaryText,
     '--color-accent-ink': accentText,
-    '--color-on-primary': readableOn(c.primary, text),
+    '--color-on-primary': onPrimary,
+    '--color-on-primary-2': onPrimary2,
+    '--color-primary-hover': primaryHover,
     '--color-on-secondary': readableOn(c.secondary, text),
     '--color-on-accent': readableOn(c.accent, text),
     '--color-surface': surface,

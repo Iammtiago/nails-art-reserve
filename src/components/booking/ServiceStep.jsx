@@ -1,11 +1,10 @@
 'use client';
 
-import { ChevronRight, Clock, MessageCircle, Sparkles } from 'lucide-react';
+import { ChevronRight, MessageCircle, Sparkles } from 'lucide-react';
 import { formatDuration } from '@shared/format.js';
 import { whatsappLink } from '@shared/whatsapp.js';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/States';
-import { serviceIcon } from './booking-utils';
 
 // Arrow keys move focus between options; Enter/Space chooses (choosing advances the wizard).
 function handleRadioKeys(event) {
@@ -24,7 +23,6 @@ function handleRadioKeys(event) {
 }
 
 function ServiceOption({ service, checked, focusable, onSelect }) {
-  const Icon = serviceIcon(service);
   return (
     <button
       type="button"
@@ -32,20 +30,12 @@ function ServiceOption({ service, checked, focusable, onSelect }) {
       aria-checked={checked}
       tabIndex={focusable ? 0 : -1}
       onClick={() => onSelect(service)}
-      className={`group flex min-h-[76px] w-full items-center gap-3.5 rounded-2xl border p-3.5 text-left transition duration-200 hover:-translate-y-px hover:border-secondary hover:bg-surface hover:shadow-glass ${
-        checked ? 'border-accent bg-surface shadow-glass ring-2 ring-accent/30' : 'border-line bg-surface/70'
+      className={`group flex min-h-[56px] w-full items-center gap-4 border-b px-3 py-3.5 text-left transition-colors duration-200 hover:bg-primary-soft/60 ${
+        checked ? 'border-accent bg-accent-soft' : 'border-ink/10'
       }`}
     >
-      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-secondary-soft text-primary-ink" aria-hidden="true">
-        <Icon className="h-6 w-6" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-semibold leading-snug text-ink">{service.name}</span>
-        <span className="mt-0.5 flex items-center gap-1 text-sm text-ink-2">
-          <Clock aria-hidden="true" className="h-3.5 w-3.5" />
-          {formatDuration(service.durationMinutes)}
-        </span>
-      </span>
+      <span className="min-w-0 flex-1 font-display text-[1.12rem] leading-snug text-ink">{service.name}</span>
+      <span className="shrink-0 text-sm tabular-nums text-ink-2">{formatDuration(service.durationMinutes)}</span>
       <ChevronRight aria-hidden="true" className="h-5 w-5 shrink-0 text-ink-3 transition group-hover:translate-x-0.5 group-hover:text-primary-ink" />
     </button>
   );
@@ -76,7 +66,7 @@ export function ServiceStep({ services, selectedKey, onSelect, headingRef, phone
           }
         />
       ) : (
-        <div role="radiogroup" aria-labelledby="step-service-title" className="mt-5 grid gap-3 sm:grid-cols-2" onKeyDown={handleRadioKeys}>
+        <div role="radiogroup" aria-labelledby="step-service-title" className="mt-5 border-t border-ink/10" onKeyDown={handleRadioKeys}>
           {list.map((service, index) => (
             <ServiceOption
               key={service.key}

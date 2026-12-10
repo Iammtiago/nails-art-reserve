@@ -69,7 +69,7 @@ function DayCell({ date, status, selected, today, focusable, onSelect }) {
       className="group relative flex h-[52px] w-full items-start justify-center pt-1 outline-none disabled:cursor-not-allowed"
     >
       <span
-        className={`grid h-10 w-10 place-items-center rounded-full text-[0.95rem] tabular-nums transition-colors duration-150 group-focus-visible:outline group-focus-visible:outline-[3px] group-focus-visible:outline-offset-2 group-focus-visible:outline-accent/60 ${circle} ${ring}`}
+        className={`grid h-10 w-10 place-items-center rounded-full text-[0.95rem] tabular-nums transition-colors duration-150 group-focus-visible:outline group-focus-visible:outline-[3px] group-focus-visible:outline-offset-2 group-focus-visible:outline-accent-ink ${circle} ${ring}`}
         aria-hidden="true"
       >
         {day}

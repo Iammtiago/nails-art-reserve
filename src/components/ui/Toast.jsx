@@ -45,7 +45,7 @@ export function ToastProvider({ children }) {
           const tone = TONES[t.tone] || TONES.info;
           const Icon = tone.icon;
           return (
-            <div key={t.id} role={tone.role} className="glass glass-strong pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl px-4 py-3 text-sm text-ink animate-sheet-up">
+            <div key={t.id} role={tone.role} className="panel pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl px-4 py-3 text-sm text-ink animate-sheet-up">
               <Icon aria-hidden="true" className={`mt-0.5 h-5 w-5 shrink-0 ${tone.className}`} />
               <p className="flex-1 font-medium leading-snug">{t.message}</p>
               <button type="button" onClick={() => dismiss(t.id)} className="-m-1 rounded-lg p-1 text-ink-3 hover:text-ink" aria-label="Cerrar aviso">

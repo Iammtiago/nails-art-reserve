@@ -197,7 +197,7 @@ export function CancelModal({ open, onClose, settings, initialPhone = '' }) {
 
   if (open && moving) {
     return (
-      <Modal open onClose={onClose} title="Reagendar tu cita" description="Elige el nuevo día y la nueva hora." size="md" placement="top">
+      <Modal open onClose={onClose} title="Reagendar tu cita" description="Elige el nuevo día y la nueva hora." size="md" placement="top" surface="panel">
         <RescheduleView
           item={moving}
           phone={apiPhone(search.phone)}
@@ -219,7 +219,7 @@ export function CancelModal({ open, onClose, settings, initialPhone = '' }) {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Mis citas" description="Escribe el teléfono con el que reservaste para reagendar o cancelar tus citas activas." size="md" placement="top">
+    <Modal open={open} onClose={onClose} title="Mis citas" description="Escribe el teléfono con el que reservaste para reagendar o cancelar tus citas activas." size="md" placement="top" surface="panel">
       <form
         onSubmit={(event) => {
           event.preventDefault();

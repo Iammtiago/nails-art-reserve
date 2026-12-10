@@ -52,6 +52,8 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
     setTime(null);
     setService(pick.service);
     setStep(2);
+    // Already on step 2: the step effect will not run, so move focus here.
+    if (shownStep.current === 2) headingRef.current?.focus({ preventScroll: true });
   }, [pick]);
 
   const chooseService = (next) => {
@@ -107,7 +109,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
     content = <TicketCard appointment={appointment} settings={settings} whatsapp={whatsapp} onReset={reset} headingRef={headingRef} />;
   } else if (step === 3 && service && date && time) {
     content = (
-      <div className="glass p-4 sm:p-6">
+      <div className="panel p-4 sm:p-6">
         <DetailsStep
           service={service}
           date={date}
@@ -126,7 +128,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
     );
   } else if (step >= 2 && service) {
     content = (
-      <div className="glass p-4 sm:p-6">
+      <div className="panel p-4 sm:p-6">
         <DateTimeStep
           service={service}
           date={date}
@@ -142,7 +144,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
     );
   } else {
     content = (
-      <div className="glass p-4 sm:p-6">
+      <div className="panel p-4 sm:p-6">
         <ServiceStep services={settings.services} selectedKey={service?.key} onSelect={chooseService} headingRef={headingRef} phone={settings.phone} />
       </div>
     );

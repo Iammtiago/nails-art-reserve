@@ -43,7 +43,7 @@ const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:n
  * placement="top" drops it from the top on mobile instead (short forms that open the keyboard).
  * <Modal open onClose title description size="sm|md|lg" placement="bottom|top" footer={...}>…</Modal>
  */
-export function Modal({ open, onClose, title, description, size = 'md', placement = 'bottom', footer, children, initialFocusRef }) {
+export function Modal({ open, onClose, title, description, size = 'md', placement = 'bottom', surface = 'glass', footer, children, initialFocusRef }) {
   const panelRef = useRef(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -127,7 +127,7 @@ export function Modal({ open, onClose, title, description, size = 'md', placemen
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descId : undefined}
-        className={`glass glass-strong relative flex w-full flex-col overflow-hidden sm:max-h-[92dvh] sm:rounded-3xl ${
+        className={`${surface === 'panel' ? 'panel' : 'glass glass-strong'} relative flex w-full flex-col overflow-hidden sm:max-h-[92dvh] sm:rounded-3xl ${
           top ? 'max-h-[calc(100dvh-6rem)] rounded-3xl animate-fade-up' : 'max-h-[92dvh] rounded-b-none rounded-t-3xl animate-sheet-up'
         } ${widths[size] || widths.md}`}
       >

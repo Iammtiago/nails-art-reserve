@@ -2,8 +2,8 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-11-30
-- Código de referencia: `main` @ `de84743` (PR #12, 2026-11-27) · 76 pruebas en verde en `d8c0436` (según su mensaje de commit)
+- Última actualización: 2026-12-10
+- Código de referencia: `main` @ `c4cc5f3` (PR #15, 2026-12-09) · 120 pruebas en verde según el PR #15 · antes: `de84743` (PR #12)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
 ## 0. Cómo se actualiza
@@ -183,6 +183,10 @@ Con `autoIndex: false`, los índices se aseguran al conectar (`ensureIndexes()` 
 15. Migraciones de una sola vez con `id` y `$addToSet`; nunca editar producción a mano.
 16. Pruebas: reservas aleatorias simultáneas, cancelar libera solo lo suyo, historial, reloj fijo, límites de intentos.
 17. Documentar en el mismo PR: API.md, esta memoria y una entrada en §13.
+18. Mensajes a la clienta (WhatsApp u otro canal) por **bandeja de salida**: se guarda primero con clave única por mensaje, se envía después, y el envío nunca tumba la reserva. El texto se rearma justo antes de enviar con la cita actual; si la cita cambió, el mensaje viejo se descarta.
+19. Un envío que se cortó por tiempo **no se reintenta solo** («Sin confirmar» + «Reintentar» manual); solo se reintenta lo que seguro no salió.
+20. Límites contra abusos por número (no solo por IP) en las rutas públicas que disparan mensajes; lo que hace el admin desde el panel siempre se avisa y no gasta el cupo.
+21. Trabajo programado con plazo contado desde que llegó la petición y sin empezar envíos que no alcanza a terminar; en planes gratis, cron externo (GitHub Actions) y servidor de WhatsApp aparte.
 
 Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
@@ -202,8 +206,22 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **MongoDB local dentro de OneDrive** tarda más de 10 s en arrancar: `launchTimeout` de 60 s (`8234ac8`).
 - **Nombres con acentos descompuestos** (`i` + U+0301) no coinciden con una regex simple: la búsqueda admite marcas combinantes.
 - **`autoIndex: false`** en producción: si el índice único no existe, no hay garantía antidoble reserva (§3).
+- **Un reintento automático tras un timeout duplica mensajes**: Evolution pudo haberlo enviado. Separar «nunca salió» (`ECONNREFUSED`, `ENOTFOUND`, TLS…) de «quizás salió» (`c4cc5f3`).
+- **Una función serverless que muere a mitad de envío** deja el mensaje en `sending`; si otra corrida lo retoma, sale dos veces. Nunca retomar `sending` solo (`c4cc5f3`).
+- **El mismo WhatsApp escrito de dos formas** (México +52 1, Argentina +54 9, Brasil) se salta los límites por número: contar con `whatsappCanonical`/`whatsappSpellings` (`c4cc5f3`).
+- **Un nombre como «evil.com»** se vuelve enlace en WhatsApp: el saludo usa solo letras del primer nombre (`c4cc5f3`).
+- **Render gratis se duerme** y tarda hasta un minuto en despertar; Vercel solo espera segundos: el cron responde 503 y la Action despierta a Evolution antes.
+- **Imagen `latest` en Render** puede cambiar el comportamiento en cualquier redespliegue: versión fija (`v2.3.8` desde 2026-12-10).
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-08/09 · WhatsApp automático con Evolution API y su endurecimiento (`e24e01f`, PR #14 · `c4cc5f3`, PR #15)
+- Qué cambió: la app le escribe sola a la clienta desde el WhatsApp del negocio: confirmación, recordatorio (1 h por defecto, de 30 min a 3 h), aviso de reagendada (hora vieja tachada) y de cancelada. Panel → WhatsApp: QR para vincular, interruptores, prueba, vista previa e historial con «Reintentar». La clienta puede mover su cita ella misma hasta 3 veces.
+- Por qué: antes la clienta solo podía mandar su ticket a mano con un enlace `wa.me`.
+- Regla para otros sistemas: §11 puntos 18–21. Bandeja `notifications` con clave única (`confirmation:<cita>`, `rescheduled:<cita>:<n>`, `reminder:<cita>:<fecha>:<hora>`, `cancelled:<cita>`), vencimiento (recordatorio hasta 10 min antes; avisos hasta 6 h y nunca después de empezar la cita), máximo 4 intentos, límite de 6 avisos por número en 24 h (`bySalon` no cuenta), cron cada 10 min por GitHub Actions con `CRON_SECRET` comparado por hash en tiempo constante, 503 mientras Evolution duerme o vincula. Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` no se envía nada y todo sigue igual.
+- Archivos: `server/services/notification.service.js`, `server/lib/evolution.js`, `server/models/Notification.js`, `server/routes/whatsapp.routes.js`, `server/routes/jobs.routes.js`, `shared/whatsapp-messages.js` (`willGetReminder`), `shared/phone.js`, `src/components/admin/whatsapp/`, `.github/workflows/whatsapp-cron.yml`, `deploy/evolution/render.yaml`.
+- Pruebas: `server/test/whatsapp.test.js`, por ejemplo `a send that timed out is never resent by itself, only with «Reintentar»`, `stops notices to one number after 6 in a day, and the panel shows it`, `answers 503 while Evolution is asleep or linking, so the scheduler tries again`.
+- Trampa: ver §12 (timeouts ambiguos, `sending` huérfano, números de MX/AR/BR, nombres que son dominios, Render dormido). El detalle completo está en `docs/CAMBIOS-WHATSAPP.md`.
 
 ### 2026-11-27 · Reagendar desde cualquier día, historial de clienta y Citas que encuentra todo (`d8c0436`, PR #12)
 - Qué cambió: «Reagendar» y «Cancelar» para cualquier cita pendiente, sea de ayer o de dentro de dos meses. Citas abre en «Todas» (hoy y lo que viene, luego el pasado); la búsqueda ignora acentos y orden de palabras. Tocar una clienta abre su historial y su próxima cita. «Asistió» solo desde el día de la cita; «Quitar asistencia» (`PATCH /api/admin/appointments/:id/reopen`) deshace una visita.

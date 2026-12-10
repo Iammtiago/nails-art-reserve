@@ -35,6 +35,37 @@ export function normalizePhone(input, defaultCountry = DEFAULT_COUNTRY_CODE) {
   return null;
 }
 
+/**
+ * One spelling per WhatsApp account, folded the same way Evolution API builds the chat id, so
+ * every per-number limit sees one number. Mexico/Argentina: 13 digits lose the digit after the
+ * country code (+52 1 55…, +54 9 11…). Brazil: 13 digits lose the extra mobile digit when
+ * Evolution drops it (area code 31+ and the number starting with 7-9).
+ * Only for limits and counting: phones are stored as typed (normalizePhone), so appointments
+ * and clients saved before keep matching.
+ */
+export function whatsappCanonical(digits) {
+  const d = String(digits || '');
+  if ((d.startsWith('52') || d.startsWith('54')) && d.length === 13) return d.slice(0, 2) + d.slice(3);
+  const br = /^55(\d{2})\d(\d{8})$/.exec(d);
+  if (br && Number(br[1]) >= 31 && Number(br[2][0]) >= 7) return `55${br[1]}${br[2]}`;
+  return d;
+}
+
+/** Every stored spelling that is the same WhatsApp account as `digits` (see whatsappCanonical). */
+export function whatsappSpellings(digits) {
+  const canonical = whatsappCanonical(digits);
+  const spellings = new Set([canonical, String(digits || '')]);
+  const tenDigits = Array.from({ length: 10 }, (_, i) => String(i));
+  if ((canonical.startsWith('52') || canonical.startsWith('54')) && canonical.length === 12) {
+    for (const x of tenDigits) spellings.add(canonical.slice(0, 2) + x + canonical.slice(2));
+  }
+  const br = /^55(\d{2})(\d{8})$/.exec(canonical);
+  if (br && Number(br[1]) >= 31 && Number(br[2][0]) >= 7) {
+    for (const x of tenDigits) spellings.add(`55${br[1]}${x}${br[2]}`);
+  }
+  return [...spellings].filter(Boolean);
+}
+
 /** 10 national digits: mobile 4XX or landline 2XX. */
 function isVenezuelanNational(national) {
   return /^[24]\d{9}$/.test(national);

@@ -49,13 +49,22 @@ export const phoneField = z
 
 export const clientNameField = z
   .string({ error: 'Escribe tu nombre completo.' })
-  .transform((v) => v.normalize('NFC').replace(/\s+/g, ' ').trim())
+  // A dot between two letters gets a space after it («Ma.José» -> «Ma. José», «J.R.» -> «J. R.»),
+  // so names typed that way stay valid and «pago.com» can never be a link. «M.ª» stays as it is.
+  .transform((v) =>
+    v
+      .normalize('NFC')
+      .replace(/\s+/g, ' ')
+      .replace(/(?<=[\p{L}\p{M}])\.(?=[\p{L}\p{M}])(?![ªº])/gu, '. ')
+      .trim(),
+  )
   .pipe(
     z
       .string()
       .min(LIMITS.clientNameMin, 'Escribe tu nombre completo.')
       .max(LIMITS.clientNameMax, 'El nombre es demasiado largo.')
-      .regex(/^[\p{L}\p{M}][\p{L}\p{M}' .-]*$/u, 'Usa solo letras en el nombre.'),
+      // A dot only closes an initial («Ma. José», «J.», «M.ª»).
+      .regex(/^[\p{L}\p{M}](?:[\p{L}\p{M}' -]|(?<=[\p{L}\p{M}])\.(?= |$|[ªº]))*$/u, 'Usa solo letras en el nombre.'),
   );
 
 export const bookingCodeField = z

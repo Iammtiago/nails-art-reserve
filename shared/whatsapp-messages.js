@@ -14,8 +14,38 @@ export const DEFAULT_NOTIFICATIONS = Object.freeze({
   reminderMinutes: 60,
 });
 
+// A reminder is not sent with less than this left: it would arrive too late to help.
+export const REMINDER_MIN_MINUTES_LEFT = 10;
+// If she booked (or moved) this close to the reminder time, the confirmation already did its job.
+export const REMINDER_NOTICE_MARGIN = 30;
+
+/**
+ * Will this appointment get its reminder? One rule for the scheduled job (which queues it) and
+ * for the confirmation and reschedule texts (which promise it).
+ * @param {object} p
+ * @param {number} p.minutesLeft minutes from now to the start
+ * @param {number} [p.minutesSinceBooked] minutes since she booked (or last moved) it
+ * @param {{reminders:boolean, reminderMinutes:number}} p.prefs
+ */
+export function willGetReminder({ minutesLeft, minutesSinceBooked = 0, prefs }) {
+  if (!prefs?.reminders || minutesLeft < REMINDER_MIN_MINUTES_LEFT) return false;
+  // Notice she had: from booking (or the last move) to the start.
+  const notice = minutesLeft + Math.max(0, minutesSinceBooked);
+  return notice >= prefs.reminderMinutes + REMINDER_NOTICE_MARGIN;
+}
+
+/** Without timing (panel previews) the switch decides; with it, only a reminder that will really go out. */
+function promisesReminder(prefs, minutesLeft, minutesSinceBooked) {
+  if (minutesLeft === undefined || minutesLeft === null) return Boolean(prefs.reminders);
+  // Sent late (e.g. after an outage): the moment of the reminder may already be past.
+  return minutesLeft > prefs.reminderMinutes && willGetReminder({ minutesLeft, minutesSinceBooked, prefs });
+}
+
 function firstName(clientName) {
-  const first = String(clientName || '').trim().split(/\s+/)[0] || '';
+  // Letters, accents, apostrophes and hyphens only, so a name never becomes a link: a dot ends
+  // the first word («Ma.José» -> «Ma»), except the ordinal of «M.ª» / «M.º», which stays.
+  const raw = String(clientName || '').trim().split(/\s+/)[0] || '';
+  const first = (/^[\p{L}\p{M}'-]+(?:\.[ªº])?/u.exec(raw)?.[0] || '').replace(/^['-]+|['-]+$/g, '');
   return first ? first.charAt(0).toUpperCase() + first.slice(1) : '';
 }
 
@@ -61,8 +91,10 @@ function compose(blocks) {
  * @param {{clientName:string, serviceName:string, durationMinutes:number, date:string, timeSlot:string, endTime:string, bookingCode:string, source?:string}} p.appointment
  * @param {string} [p.appUrl]
  * @param {{reminders:boolean, reminderMinutes:number}} [p.prefs]
+ * @param {number} [p.minutesLeft] minutes to the start; with it the reminder is promised only if it will go out
+ * @param {number} [p.minutesSinceBooked] minutes since she booked (see willGetReminder)
  */
-export function confirmationMessage({ businessName, appointment: a, appUrl = '', prefs = DEFAULT_NOTIFICATIONS }) {
+export function confirmationMessage({ businessName, appointment: a, appUrl = '', prefs = DEFAULT_NOTIFICATIONS, minutesLeft, minutesSinceBooked }) {
   const byPanel = a.source === 'admin';
   return compose([
     `${hello(a.clientName)} 💅✨`,
@@ -75,7 +107,9 @@ export function confirmationMessage({ businessName, appointment: a, appUrl = '',
       `💖 ${a.serviceName} (${formatDuration(a.durationMinutes)})`,
       `🎟️ Código: *${a.bookingCode}*`,
     ].join('\n'),
-    prefs.reminders ? `🔔 Te escribo ${humanizeMinutes(prefs.reminderMinutes)} antes para recordártela.` : '',
+    promisesReminder(prefs, minutesLeft, minutesSinceBooked)
+      ? `🔔 Te escribo ${humanizeMinutes(prefs.reminderMinutes)} antes para recordártela.`
+      : '',
     manageLine(appUrl),
     `¡Nos vemos pronto! 🌸\n_${businessName}_`,
   ]);
@@ -99,8 +133,11 @@ export function reminderMessage({ businessName, appointment: a, today, minutesLe
   ]);
 }
 
-/** Sent when the appointment moves to another day or time (by her or by the salon). */
-export function rescheduledMessage({ businessName, appointment: a, appUrl = '', prefs = DEFAULT_NOTIFICATIONS }) {
+/**
+ * Sent when the appointment moves to another day or time (by her or by the salon).
+ * `minutesLeft` / `minutesSinceBooked` work as in confirmationMessage (since the move).
+ */
+export function rescheduledMessage({ businessName, appointment: a, appUrl = '', prefs = DEFAULT_NOTIFICATIONS, minutesLeft, minutesSinceBooked }) {
   const byClient = a.rescheduledBy === 'client';
   const before = a.previousDate && a.previousTimeSlot
     ? `Antes: ~${formatDateLong(a.previousDate)}, ${formatTime(a.previousTimeSlot)}~`
@@ -117,7 +154,7 @@ export function rescheduledMessage({ businessName, appointment: a, appUrl = '', 
     ]
       .filter(Boolean)
       .join('\n'),
-    prefs.reminders ? `🔔 Te recuerdo ${humanizeMinutes(prefs.reminderMinutes)} antes.` : '',
+    promisesReminder(prefs, minutesLeft, minutesSinceBooked) ? `🔔 Te recuerdo ${humanizeMinutes(prefs.reminderMinutes)} antes.` : '',
     byClient ? manageLine(appUrl) : 'Si ese horario no te funciona, respóndenos por aquí y lo cuadramos. 🙏',
     `_${businessName}_`,
   ]);

@@ -223,10 +223,16 @@ function TypedTime({ value, onChange, error, hint }) {
 
 // ---------- Nueva cita ----------
 
-// Automatic WhatsApp confirmation after a manual booking ('off': nothing to say).
+// Automatic WhatsApp confirmation after a manual booking ('off': nothing to say; 'unknown':
+// WhatsApp was too slow to tell whether it arrived).
 const MANUAL_WHATSAPP = {
   sent: { toast: 'Cita agendada. La clienta ya recibió la confirmación por WhatsApp.', note: 'Le enviamos la confirmación por WhatsApp 💬' },
   queued: { toast: 'Cita agendada. La confirmación por WhatsApp le llega en unos minutos.', note: 'La confirmación por WhatsApp le llega en unos minutos.' },
+  unknown: {
+    toast: 'Cita agendada. No sabemos si le llegó la confirmación por WhatsApp: revisa el chat.',
+    note: 'No sabemos si le llegó la confirmación por WhatsApp: revisa el chat con ella.',
+    warning: true,
+  },
 };
 
 function ManualForm({ initialDate, initialTime = null, initialClient = null, onDone, onCancel }) {
@@ -273,7 +279,7 @@ function ManualForm({ initialDate, initialTime = null, initialClient = null, onD
     setSaving(true);
     try {
       const { appointment, whatsapp } = await apiPost('/api/admin/appointments', form);
-      if (MANUAL_WHATSAPP[whatsapp]) toast.success(MANUAL_WHATSAPP[whatsapp].toast);
+      if (MANUAL_WHATSAPP[whatsapp]) toast[MANUAL_WHATSAPP[whatsapp].warning ? 'info' : 'success'](MANUAL_WHATSAPP[whatsapp].toast);
       onDone(appointment, whatsapp);
     } catch (error) {
       if (error instanceof ApiError && Object.keys(error.fieldErrors()).some((k) => k in form)) setErrors(error.fieldErrors());
@@ -341,7 +347,13 @@ function ManualDone({ appointment, whatsapp, onClose }) {
           {appointment.clientName} · {appointment.serviceName} · {formatDateLong(appointment.date)}, {formatTime(appointment.timeSlot)}
         </p>
         {MANUAL_WHATSAPP[whatsapp] ? (
-          <p className="mt-2 inline-block rounded-2xl bg-success-soft px-3.5 py-1.5 text-sm font-semibold text-success">{MANUAL_WHATSAPP[whatsapp].note}</p>
+          <p
+            className={`mt-2 inline-block rounded-2xl px-3.5 py-1.5 text-sm font-semibold ${
+              MANUAL_WHATSAPP[whatsapp].warning ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success'
+            }`}
+          >
+            {MANUAL_WHATSAPP[whatsapp].note}
+          </p>
         ) : null}
       </div>
       {appointment.qrDataUrl ? (

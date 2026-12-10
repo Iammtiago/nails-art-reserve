@@ -9,15 +9,33 @@ const DEFAULT_TIMEOUT_MS = 8000;
 export class EvolutionError extends Error {
   /**
    * @param {string} message safe to log (no key)
-   * @param {{ status?: number, code?: string, retryable?: boolean }} [extra]
+   * @param {{ status?: number, code?: string, retryable?: boolean, ambiguous?: boolean }} [extra]
+   * `ambiguous`: the request may have reached Evolution, so the message may or may not have gone out.
    */
-  constructor(message, { status = 0, code = 'WHATSAPP_SEND_FAILED', retryable = true } = {}) {
+  constructor(message, { status = 0, code = 'WHATSAPP_SEND_FAILED', retryable = true, ambiguous = false } = {}) {
     super(message);
     this.name = 'EvolutionError';
     this.status = status;
     this.code = code;
     this.retryable = retryable;
+    this.ambiguous = ambiguous;
   }
+}
+
+// Network failures that happen before the request leaves this server: nothing reached Evolution.
+const NOT_SENT_CODES = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EAI_NONAME',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'ERR_INVALID_URL',
+]);
+
+function neverLeft(code) {
+  return NOT_SENT_CODES.has(code) || /^(CERT_|ERR_TLS_|ERR_SSL_|DEPTH_ZERO_|UNABLE_TO_|SELF_SIGNED_)/.test(code);
 }
 
 export function evolutionConfig() {
@@ -55,12 +73,17 @@ async function call(method, path, body, { timeoutMs = DEFAULT_TIMEOUT_MS } = {})
       method,
       headers: { apikey: apiKey, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(Math.max(1, Math.floor(timeoutMs))),
     });
   } catch (error) {
     const timedOut = error?.name === 'TimeoutError' || error?.name === 'AbortError';
-    throw new EvolutionError(timedOut ? 'Evolution API no respondió a tiempo.' : `No se pudo contactar Evolution API (${error?.code || error?.name || 'red'}).`, {
-      code: 'WHATSAPP_UNREACHABLE',
+    const code = error?.cause?.code || error?.code || '';
+    // A write cut off by the timeout (or by an unknown network error) may still have reached
+    // Evolution: we cannot tell whether the message went out.
+    const ambiguous = method !== 'GET' && (timedOut || !neverLeft(code));
+    throw new EvolutionError(timedOut ? 'Evolution API no respondió a tiempo.' : `No se pudo contactar Evolution API (${code || error?.name || 'red'}).`, {
+      code: ambiguous ? 'WHATSAPP_TIMEOUT' : 'WHATSAPP_UNREACHABLE',
+      ambiguous,
     });
   }
   const text = await response.text().catch(() => '');
@@ -86,11 +109,13 @@ function isNoWhatsApp(error) {
 
 /**
  * Sends a text message. `number` is digits with country code (584141234567).
+ * A timeout throws an `ambiguous` EvolutionError (code WHATSAPP_TIMEOUT): it may have gone out.
+ * @param {{ timeoutMs?: number }} [options]
  * @returns {Promise<{ id: string|null }>}
  */
-export async function sendText(number, text) {
+export async function sendText(number, text, { timeoutMs } = {}) {
   try {
-    const data = await call('POST', `/message/sendText/${instancePath()}`, { number: String(number), text, linkPreview: false });
+    const data = await call('POST', `/message/sendText/${instancePath()}`, { number: String(number), text, linkPreview: false }, { timeoutMs });
     return { id: data?.key?.id || null };
   } catch (error) {
     if (isNoWhatsApp(error)) {
@@ -101,9 +126,9 @@ export async function sendText(number, text) {
 }
 
 /** 'open' | 'connecting' | 'close' | 'missing' (instance not created yet). */
-export async function connectionState() {
+export async function connectionState({ timeoutMs = 6000 } = {}) {
   try {
-    const data = await call('GET', `/instance/connectionState/${instancePath()}`, undefined, { timeoutMs: 6000 });
+    const data = await call('GET', `/instance/connectionState/${instancePath()}`, undefined, { timeoutMs });
     return data?.instance?.state || data?.state || 'unknown';
   } catch (error) {
     if (error instanceof EvolutionError && error.status === 404) return 'missing';

@@ -54,7 +54,7 @@ adminRouter.get('/appointments', validate(adminAppointmentsQuerySchema, 'query')
 // POST /api/admin/appointments — manual appointment (phone, WhatsApp, walk-in).
 adminRouter.post('/appointments', validate(adminAppointmentSchema), async (req, res) => {
   const appointment = await createAdminAppointment(req.valid.body, { baseUrl: publicBaseUrl(req) });
-  const whatsapp = await notifyAppointment('confirmation', appointment.id);
+  const whatsapp = await notifyAppointment('confirmation', appointment.id, { bySalon: true });
   res.status(201).json({ appointment, whatsapp });
 });
 
@@ -76,7 +76,7 @@ adminRouter.patch('/appointments/:id/complete', validate(idParamSchema, 'params'
 adminRouter.patch('/appointments/:id/cancel', validate(idParamSchema, 'params'), async (req, res) => {
   const appointment = await cancelByAdmin(req.valid.params.id);
   // Time blocks have no client: notifyAppointment ignores them.
-  const whatsapp = await notifyAppointment('cancelled', appointment.id);
+  const whatsapp = await notifyAppointment('cancelled', appointment.id, { bySalon: true });
   res.json({ appointment, whatsapp });
 });
 
@@ -88,7 +88,7 @@ adminRouter.patch('/appointments/:id/reopen', validate(idParamSchema, 'params'),
 // PATCH /api/admin/appointments/:id/reschedule — move a confirmed appointment to another free time.
 adminRouter.patch('/appointments/:id/reschedule', validate(idParamSchema, 'params'), validate(adminRescheduleSchema), async (req, res) => {
   const appointment = await rescheduleByAdmin(req.valid.params.id, req.valid.body);
-  const whatsapp = await notifyAppointment('rescheduled', appointment.id);
+  const whatsapp = await notifyAppointment('rescheduled', appointment.id, { bySalon: true });
   res.json({ appointment, whatsapp });
 });
 

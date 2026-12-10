@@ -21,14 +21,32 @@ GitHub Actions ──────────┘  cada 10 min: GET /api/cron/wha
 ```
 
 - Cada mensaje se guarda primero en la colección `notifications` (bandeja de salida) con una
-  clave única: el mismo mensaje nunca sale dos veces, aunque el trabajo corra repetido o tarde.
+  clave única: cada mensaje se guarda **una sola vez**, aunque el trabajo corra repetido o tarde.
 - Si WhatsApp falla, la reserva **igual se guarda**; el mensaje se reintenta (hasta 4 veces)
   mientras siga teniendo sentido (antes de la cita).
+- Al reservar, cancelar o reagendar la app mira primero, en 1,5 s como mucho, si WhatsApp está
+  conectado. Si no lo está (o tarda), el mensaje queda en la bandeja y lo manda el trabajo
+  programado: la clienta nunca espera más de unos segundos.
 - Antes de enviar se comprueba que la cita siga igual: si se canceló o se movió, el mensaje
-  viejo se descarta.
+  viejo se descarta. El texto se arma de nuevo justo antes de enviarlo (minutos que faltan,
+  «Hoy/Mañana», nombre y número corregidos en el panel).
+- El recordatorio no sale con menos de 10 minutos para la cita: ya no ayudaría.
 - Sin recordatorio si reservó con menos de ~1 h 30 min de anticipación (la confirmación ya le
-  llegó hace nada).
+  llegó hace nada). En ese caso la confirmación tampoco promete el recordatorio.
+- Límites contra abusos: por reservas, cambios o cancelaciones hechos desde la página, un mismo
+  número recibe como mucho 6 avisos (confirmación, cambio o cancelación) en 24 horas; al llegar
+  al límite tampoco recibe recordatorios. Los avisos retenidos quedan como «Omitido» en el panel.
+  Lo que hace el salón desde el panel siempre se avisa. La clienta puede reagendar su cita ella
+  misma hasta 3 veces (los cambios que hace el salón no cuentan).
 - El historial de mensajes se borra solo a los 120 días. Las citas no se tocan nunca.
+
+### «No sabemos si llegó»
+
+Si Evolution tarda demasiado en responder un envío, o el envío se corta a la mitad, no hay forma
+de saber si el mensaje le llegó a la clienta. Para no mandárselo dos veces, ese mensaje **no se
+reintenta solo**: queda como «Sin confirmar» en **Panel → WhatsApp → Últimos mensajes** con el
+aviso «No sabemos si llegó…». Revisa el chat con la clienta en el teléfono del salón; si no le
+llegó, toca **Reintentar** (un intento más).
 
 ## Variables
 
@@ -47,6 +65,10 @@ En **GitHub** (repo → Settings → Secrets and variables → Actions):
 |---|---|---|
 | Secret | `CRON_SECRET` | El mismo de Vercel |
 | Variable | `APP_URL` | `https://nails-art-sc.vercel.app` |
+| Secret | `EVOLUTION_URL` | Opcional: la URL de Evolution (`https://<nombre>.onrender.com`). El trabajo la despierta antes de llamar a la app. Va como secreto (no como variable) para que no salga en el registro público |
+
+El trabajo nunca escribe en el registro de GitHub lo que responde la app (el repo es público):
+solo el código HTTP.
 
 Después de cambiar variables en Vercel hay que volver a desplegar (`vercel --prod` o un push a `main`).
 
@@ -84,10 +106,24 @@ no sirve para eso. Una opción gratuita:
    desde el teléfono del salón (WhatsApp → Dispositivos vinculados → Vincular un dispositivo).
 5. Manda un mensaje de prueba desde el mismo panel.
 
-El plan gratis de Render duerme el servidor tras 15 min sin visitas; el trabajo de cada
-10 minutos le consulta el estado y lo mantiene despierto (un servicio 24/7 cabe en las 750 h
-gratis al mes). La sesión de WhatsApp queda guardada en la base de Neon; si algún día se cae,
-el panel muestra «Desconectado» y basta con volver a escanear el QR.
+### Que Render no se duerma
+
+El plan gratis de Render duerme el servidor tras 15 min sin visitas, y despertarlo tarda hasta
+un minuto. El trabajo de GitHub **no basta para mantenerlo despierto**: GitHub retrasa o se
+salta ejecuciones programadas (a veces 15-60 min), y la app en Vercel solo puede esperar
+unos segundos. Con Evolution dormido los mensajes esperan en la bandeja y un recordatorio puede
+quedarse sin salir.
+
+- **Lo confiable:** un pinger externo gratuito, por ejemplo [cron-job.org](https://cron-job.org)
+  o [UptimeRobot](https://uptimerobot.com), que cada **5 minutos** haga `GET` a la raíz de
+  Evolution (`https://<nombre>.onrender.com/`, no necesita clave). Un servicio 24/7 cabe en las
+  750 h gratis al mes de Render.
+- **Además:** con el secreto `EVOLUTION_URL` en GitHub, cada ejecución despierta Evolution
+  (espera hasta 90 s) antes de llamar a la app. Si aun así Evolution no responde, la app
+  contesta `503` y el trabajo lo reintenta dos veces, 20 s después.
+
+La sesión de WhatsApp queda guardada en la base de Neon; si algún día se cae, el panel muestra
+«Desconectado» y basta con volver a escanear el QR.
 
 ## Probar a mano
 
@@ -96,7 +132,9 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://nails-art-sc.vercel.app/api
 ```
 
 Respuestas: `{"ok":true,"skipped":"not_configured"}` (faltan variables de Evolution),
-`{"ok":true,"connection":"open","remindersQueued":0,"sent":0,...}` (todo bien).
+`{"ok":true,"connection":"open","remindersQueued":0,"sent":0,...}` (todo bien). Con HTTP `503`
+y `"connection":"unreachable"` o `"connecting"`, Evolution todavía no está listo (dormido o
+vinculando): los mensajes esperan al siguiente intento.
 
 ## Avisos
 

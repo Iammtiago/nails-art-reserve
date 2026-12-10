@@ -8,7 +8,7 @@ Aplicación de reservas para **Nails Art**, manicurista independiente (`@nailsar
 Stack: Next.js 16 (App Router) · React 19 · JavaScript · Tailwind CSS 3.4 · Express 5 (API REST modular) · MongoDB + Mongoose 9 · zod 4.
 Un solo proyecto en Vercel: la API Express se monta dentro de Next en `src/pages/api/[...path].js` (en un proyecto Next, Vercel no usa la carpeta raíz `api/`). La misma API corre sola en local con `npm run api`.
 
-Documentos: [brief](docs/BRIEF.md) · [plan](docs/PLAN.md) · [API](docs/API.md) · [identidad visual](docs/IDENTIDAD-VISUAL.md) · [guía de interfaz](docs/FRONTEND.md).
+Documentos: [brief](docs/BRIEF.md) · [plan](docs/PLAN.md) · [API](docs/API.md) · [identidad visual](docs/IDENTIDAD-VISUAL.md) · [guía de interfaz](docs/FRONTEND.md) · [memoria dev](docs/MEMORIA_DEV.md).
 
 ## Estructura
 

@@ -8,9 +8,17 @@ import { ErrorState, LoadingState } from '@/components/ui/States';
 import { BookingWizard } from './BookingWizard';
 import { CancelModal } from './CancelModal';
 import { Hero } from './Hero';
-import { Faq, FinalCta, GoodToKnow, QuoteBand, VisitInfo } from './LandingSections';
+import { Faq, FinalCta, GoodToKnow, HowItWorks, QuoteBand, VisitInfo } from './LandingSections';
 import { SiteFooter } from './SiteFooter';
 import { SiteHeader } from './SiteHeader';
+
+function Aurora() {
+  return (
+    <div className="aurora" aria-hidden="true">
+      <span />
+    </div>
+  );
+}
 
 function BookingPortal({ settings }) {
   const [cancel, setCancel] = useState({ open: false, phone: '' });
@@ -38,6 +46,7 @@ function BookingPortal({ settings }) {
 
   return (
     <>
+      <Aurora />
       <a href="#reservar" className="sr-only z-50 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-on focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Ir directo a reservar
       </a>
@@ -46,22 +55,20 @@ function BookingPortal({ settings }) {
         <main id="contenido" className="flex-1">
           <Hero settings={settings} onPickService={pickService} />
 
-          <section id="reservar" className="px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="reservar-title">
-            <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
-              <div className="lg:sticky lg:top-28 lg:self-start">
-                <h2 id="reservar-title" className="font-display text-[2.1rem] font-medium leading-[1.05] sm:text-[2.75rem]">
-                  Agenda tu cita
+          <section id="reservar" className="px-4 pb-6 sm:px-6" aria-labelledby="reservar-title">
+            <div className="mx-auto max-w-2xl">
+              <div className="mb-6 text-center">
+                <p className="eyebrow">Reserva en línea</p>
+                <h2 id="reservar-title" className="mt-2 font-display text-3xl font-semibold sm:text-4xl">
+                  Agenda tu <span className="accent-word">cita</span>
                 </h2>
-                <p className="mt-4 max-w-sm text-[1.05rem] leading-relaxed text-ink-2">
-                  Cuatro pasos y listo. Solo ves los horarios que están libres de verdad, y no necesitas cuenta: tu teléfono es tu llave.
-                </p>
+                <p className="mt-2 text-ink-2">Cuatro pasos y listo. Solo ves los horarios que están libres de verdad.</p>
               </div>
-              <div className="min-w-0">
-                <BookingWizard settings={settings} onOpenCancel={openCancel} pick={pick} />
-              </div>
+              <BookingWizard settings={settings} onOpenCancel={openCancel} pick={pick} />
             </div>
           </section>
 
+          <HowItWorks />
           <GoodToKnow settings={settings} onCancelClick={openCancelEmpty} />
           <QuoteBand />
           <VisitInfo settings={settings} />
@@ -89,7 +96,8 @@ function SettingsGate() {
 
   return (
     <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="panel w-full max-w-md p-6">
+      <Aurora />
+      <div className="glass glass-strong w-full max-w-md p-6">
         {state.error ? (
           <ErrorState error={state.error} onRetry={() => state.reload()} className="py-6" />
         ) : (

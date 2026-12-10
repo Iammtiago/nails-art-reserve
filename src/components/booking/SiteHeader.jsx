@@ -1,59 +1,53 @@
 'use client';
 
-import { CalendarClock, CalendarHeart, Phone } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { BrandLogo } from '@/components/ui/BrandLogo';
-import { telLink } from './landing-utils';
+/* eslint-disable @next/next/no-img-element */
+// Landing header (kit nav, «nav-split» deal: words left, the name in the middle, actions right).
+// The kit's system.js opens and closes the phone menu (.nav__toggle / .is-open).
 
-// Mobile: three icon-over-label actions (fit a 360 px screen). From sm: regular buttons.
-const ACTION =
-  'inline-flex min-h-[44px] min-w-[56px] flex-col items-center justify-center gap-0.5 rounded-xl px-1.5 text-[0.68rem] font-semibold transition sm:flex-row sm:gap-2 sm:px-3.5 sm:text-sm';
+const LINKS = [
+  { href: '#servicios', label: 'Servicios' },
+  { href: '#visita', label: 'Horario' },
+  { href: '#preguntas', label: 'Preguntas' },
+];
 
 export function SiteHeader({ settings, onCancelClick }) {
-  const tel = telLink(settings.phone);
-  // Once the page scrolls, the bar gets a surface so the content passing under it stays legible.
-  const [scrolled, setScrolled] = useState(false);
-  useEffect(() => {
-    const update = () => setScrolled(window.scrollY > 24);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
-  }, []);
-
   return (
-    <header
-      className={`sticky top-0 z-40 border-b px-3 pt-[env(safe-area-inset-top)] min-[400px]:px-4 sm:px-6 transition-[background-color,border-color] duration-300 ${
-        scrolled ? 'border-ink/10 bg-bg/85 backdrop-blur-md' : 'border-transparent'
-      }`}
-    >
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 sm:h-[4.5rem]">
-        <a href="#inicio" className="flex min-h-[44px] min-w-0 items-center gap-2.5 rounded-xl pr-1" aria-label={`${settings.businessName}, ir al inicio`}>
-          <BrandLogo src={settings.logoUrl} name={settings.businessName} size={38} />
-          <span className="hidden truncate font-display text-xl font-medium leading-tight text-ink min-[400px]:block">{settings.businessName}</span>
+    <header className="nav nav--split">
+      <div className="wrap nav__bar">
+        <a className="skip-link" href="#reservar">
+          Ir directo a reservar
         </a>
-
-        <nav aria-label="Acciones rápidas" className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-          <a href="#reservar" className={`${ACTION} bg-primary text-primary-on hover:bg-[var(--color-primary-hover)]`}>
-            <CalendarHeart aria-hidden="true" className="h-[18px] w-[18px]" />
-            Agendar
-          </a>
-          <button
-            type="button"
-            onClick={onCancelClick}
-            title="Reagendar o cancelar tu cita"
-            aria-label="Mis citas: reagendar o cancelar"
-            className={`${ACTION} text-primary-ink hover:bg-primary-soft`}
-          >
-            <CalendarClock aria-hidden="true" className="h-[18px] w-[18px]" />
+        <a className="nav__logo" href="#inicio" aria-label={`${settings.businessName}, ir al inicio`}>
+          <img className="nav__brandlogo" src={settings.logoUrl || '/logo.png'} alt="" width={36} height={36} />
+          <span>{settings.businessName}</span>
+        </a>
+        <nav className="nav__links" aria-label="Secciones">
+          {LINKS.map((link) => (
+            <div key={link.href} className="nav__item">
+              <a className="nav__link" href={link.href}>
+                {link.label}
+              </a>
+            </div>
+          ))}
+          <div className="nav__item nav__item--phone">
+            <button type="button" className="nav__link" onClick={onCancelClick}>
+              Mis citas
+            </button>
+          </div>
+        </nav>
+        <div className="nav__actions">
+          <button type="button" className="btn btn--secondary nav__mine" onClick={onCancelClick} aria-label="Mis citas: reagendar o cancelar">
             Mis citas
           </button>
-          {tel ? (
-            <a href={tel} className={`${ACTION} text-primary-ink hover:bg-primary-soft`}>
-              <Phone aria-hidden="true" className="h-[18px] w-[18px]" />
-              Llamar
-            </a>
-          ) : null}
-        </nav>
+          <a className="btn btn--primary" href="#reservar">
+            Agendar cita
+          </a>
+        </div>
+        <button className="nav__toggle" type="button" aria-expanded="false" aria-label="Menú">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M2 5h14M2 13h14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          </svg>
+        </button>
       </div>
     </header>
   );

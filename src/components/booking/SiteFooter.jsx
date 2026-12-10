@@ -1,52 +1,66 @@
 'use client';
 
-import { MessageCircle, Phone } from 'lucide-react';
-import { formatPhone } from '@shared/phone.js';
-import { whatsappLink } from '@shared/whatsapp.js';
-import { BrandLogo } from '@/components/ui/BrandLogo';
-import { InstagramGlyph } from './InstagramGlyph';
-import { instagramHandle } from './booking-utils';
-import { telLink } from './landing-utils';
+// Closing band («close-photo» on «colour-band»: the brand colour) and the «footer-visit» footer.
 
-// The footer continues the closing band above it, on the same solid brand colour.
-const LINK = 'on-band-2 inline-flex min-h-[44px] items-center gap-2 rounded-lg px-2 font-medium transition';
+import { useMemo } from 'react';
+import { ContactLinks, HoursList, MAP_URL } from './LandingSections';
+import { PHOTO_CREDITS, PHOTOS } from './landing-photos';
+import { LOCATION, openStatus, telLink } from './landing-utils';
+import { Photo } from './Photo';
 
 export function SiteFooter({ settings }) {
   const year = settings.now?.date ? settings.now.date.slice(0, 4) : '';
-  const handle = instagramHandle(settings.instagramUrl);
   const tel = telLink(settings.phone);
+  const status = useMemo(() => openStatus(settings), [settings]);
   return (
-    <footer className="band px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
-      <div className="rule-band mx-auto flex max-w-6xl flex-col items-center gap-5 border-t pt-8 text-sm sm:flex-row sm:justify-between">
-        <div className="flex items-center gap-3">
-          <BrandLogo src={settings.logoUrl} name={settings.businessName} size={40} />
-          <div>
-            <p className="font-display text-lg font-medium leading-tight">{settings.businessName}</p>
-            <p className="on-band-2 text-xs">© {year} · Reservas en línea</p>
+    <footer className="footer closing footer--visit ground-brand" aria-labelledby="cierre-h">
+      <div className="wrap">
+        <div className="grid grid--top closing__cta close--photo">
+          <div className="span-6 close-band__text">
+            <div>
+              <h2 id="cierre-h">¿Lista para consentirte?</h2>
+              <p className="t-lead">{status ? status.label : 'Tu próxima cita está a un minuto.'}</p>
+            </div>
+            <div className="btn-row">
+              <a className="btn btn--primary" href="#reservar">
+                Agendar mi cita
+              </a>
+              {tel ? (
+                <a className="link close-band__call" href={tel}>
+                  Llamar
+                </a>
+              ) : null}
+            </div>
+          </div>
+          <Photo photo={PHOTOS.natural} ratio={16 / 9} className="span-6 start-7 close__media" sizes="(max-width: 639px) 100vw, 588px" />
+        </div>
+        <div className="closing__links">
+        <div className="grid grid--top">
+          <div className="span-6 stack-4">
+            <address className="footer__address">
+              <a className="link" href={MAP_URL} target="_blank" rel="noopener noreferrer">
+                {LOCATION.city}, {LOCATION.region}
+                <span className="sr-only"> en el mapa (se abre en otra pestaña)</span>
+              </a>
+            </address>
+            <p className="footer__line">Atención con cita. Escríbeme y te digo cómo llegar.</p>
+            <ContactLinks settings={settings} />
+          </div>
+          <div className="span-6 start-7 stack-4">
+            <h3 className="footer__h">Horario</h3>
+            <HoursList settings={settings} />
           </div>
         </div>
-        <nav aria-label="Contacto" className="-mx-2 flex flex-wrap items-center justify-center gap-1">
-          {handle ? (
-            <a href={settings.instagramUrl} target="_blank" rel="noopener noreferrer" className={LINK}>
-              <InstagramGlyph className="h-4 w-4" />
-              {handle}
-              <span className="sr-only"> en Instagram (se abre en otra pestaña)</span>
-            </a>
-          ) : null}
-          {settings.phone ? (
-            <a href={whatsappLink(settings.phone)} target="_blank" rel="noopener noreferrer" className={LINK}>
-              <MessageCircle aria-hidden="true" className="h-4 w-4" />
-              WhatsApp
-              <span className="sr-only"> (se abre en otra pestaña)</span>
-            </a>
-          ) : null}
-          {tel ? (
-            <a href={tel} className={LINK}>
-              <Phone aria-hidden="true" className="h-4 w-4" />
-              {formatPhone(settings.phone)}
-            </a>
-          ) : null}
-        </nav>
+        <div className="footer__legal">
+          <span>
+            © {year} {settings.businessName} · Reservas en línea
+          </span>
+          <details className="credits footer__credits">
+            <summary>Fotos de referencia: Wikimedia Commons</summary>
+            <p>{PHOTO_CREDITS}</p>
+          </details>
+        </div>
+        </div>
       </div>
     </footer>
   );

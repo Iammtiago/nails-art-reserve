@@ -134,9 +134,9 @@ export function TicketCard({ appointment, settings, whatsapp = 'off', onReset, h
   return (
     <div>
       <div className="text-center">
-        <h2 ref={headingRef} tabIndex={-1} className="section-title outline-none">
+        <h3 ref={headingRef} tabIndex={-1} className="section-title outline-none">
           {name ? `¡Listo, ${name}! Tu cita está confirmada` : '¡Listo! Tu cita está confirmada'}
-        </h2>
+        </h3>
         <p className="mt-1 text-sm text-ink-2">Guarda tu ticket: lo necesitarás al llegar a tu cita.</p>
         {WHATSAPP_NOTES[whatsapp] ? (
           <p className="mt-3 inline-block rounded-2xl bg-success-soft px-4 py-2 text-sm font-semibold text-success">{WHATSAPP_NOTES[whatsapp]}</p>

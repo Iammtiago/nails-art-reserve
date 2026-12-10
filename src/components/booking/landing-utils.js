@@ -5,6 +5,9 @@ import { formatTime } from '@shared/format.js';
 import { getDayConfig, daySegments } from '@shared/schedule.js';
 import { addDays, dayOfWeek, toTime } from '@shared/time.js';
 
+// Where Karen works (from the brief; the settings have no address field). Town and state only.
+export const LOCATION = { city: 'San Cristóbal', region: 'Táchira' };
+
 /** tel: link for digits stored with country code (584147368595 -> tel:+584147368595). */
 export function telLink(phoneDigits) {
   const digits = String(phoneDigits || '').replace(/\D/g, '');

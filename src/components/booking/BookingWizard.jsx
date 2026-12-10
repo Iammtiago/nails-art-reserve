@@ -14,7 +14,7 @@ const EMPTY_CONTACT = { clientName: '', clientPhone: '' };
  * `pick` ({ service, at }) comes from the hero quick-pick: it starts a fresh booking for that
  * service and jumps to the date step. `at` makes picking the same service twice still count.
  */
-export function BookingWizard({ settings, onOpenCancel, pick }) {
+export function BookingWizard({ settings, onOpenCancel, pick, onStepChange, hideStepper = false }) {
   const [step, setStep] = useState(1);
   const [service, setService] = useState(null);
   const [date, setDate] = useState(null);
@@ -34,6 +34,11 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
   const wizardRef = useRef(null);
   const headingRef = useRef(null);
   const shownStep = useRef(step);
+
+  // The landing shows the steps as its own cards: tell it which one is current.
+  useEffect(() => {
+    onStepChange?.(step);
+  }, [step, onStepChange]);
 
   // On every step change: back to the top of the wizard and focus the step heading.
   useEffect(() => {
@@ -152,7 +157,7 @@ export function BookingWizard({ settings, onOpenCancel, pick }) {
 
   return (
     <section ref={wizardRef} aria-label="Pasos de tu reserva">
-      <Stepper step={step} />
+      {hideStepper ? null : <Stepper step={step} />}
       <div key={step} className="animate-fade-up">
         {content}
       </div>

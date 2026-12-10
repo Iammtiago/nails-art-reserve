@@ -165,9 +165,9 @@ export function DateTimeStep({ service, date, time, onDateChange, onTimeChange, 
 
   return (
     <div>
-      <h2 ref={headingRef} tabIndex={-1} className="section-title outline-none">
+      <h3 ref={headingRef} tabIndex={-1} className="section-title outline-none">
         Elige el día y la hora
-      </h2>
+      </h3>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
         <Badge tone="brand" className="py-1.5 text-[0.8rem]">
           <ServiceIcon aria-hidden="true" className="h-3.5 w-3.5" />

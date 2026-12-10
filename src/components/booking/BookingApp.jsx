@@ -1,5 +1,6 @@
 'use client';
 
+import { CalendarDays, Sparkles, TicketCheck, UserRound } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, apiGet } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
@@ -8,9 +9,56 @@ import { ErrorState, LoadingState } from '@/components/ui/States';
 import { BookingWizard } from './BookingWizard';
 import { CancelModal } from './CancelModal';
 import { Hero } from './Hero';
-import { Faq, FinalCta, GoodToKnow, QuoteBand, VisitInfo } from './LandingSections';
+import { Faq, GoodToKnow, Services, VisitInfo } from './LandingSections';
+import { PHOTOS } from './landing-photos';
+import { Photo } from './Photo';
 import { SiteFooter } from './SiteFooter';
 import { SiteHeader } from './SiteHeader';
+
+const STEPS = [
+  { icon: Sparkles, title: 'Servicio', text: 'Lo que te quieres hacer.' },
+  { icon: CalendarDays, title: 'Día y hora', text: 'Solo ves horas libres.' },
+  { icon: UserRound, title: 'Tus datos', text: 'Nombre y teléfono, sin cuenta.' },
+  { icon: TicketCheck, title: 'Ticket QR', text: 'Muéstralo al llegar.' },
+];
+
+function BookingSection({ settings, onOpenCancel, onCancelClick, pick }) {
+  const [step, setStep] = useState(1);
+  return (
+    <section className="section" id="reservar" style={{ '--h': 2 }} aria-labelledby="reservar-h">
+      <div className="wrap">
+        <div className="section-head--split head-row">
+          <h2 id="reservar-h">Agenda tu cita en cuatro pasos</h2>
+          <p className="head-row__note">Tu teléfono es tu llave: con él ves, cambias o cancelas.</p>
+        </div>
+        <ol className="step-grid" aria-label="Pasos de la reserva">
+          {STEPS.map(({ icon: Icon, title, text }, index) => {
+            const n = index + 1;
+            const state = n === step ? 'current' : n < step ? 'done' : 'next';
+            return (
+              <li key={title} className={`step-card step-card--${state}`} aria-current={n === step ? 'step' : undefined}>
+                <span className="step-card__num">{n}</span>
+                <Icon aria-hidden="true" className="step-card__icon h-5 w-5" />
+                <span className="step-card__title">{title}</span>
+                <span className="step-card__text">{text}</span>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="grid grid--top booking-row">
+          <div className="span-6 booking-row__wizard">
+            <BookingWizard settings={settings} onOpenCancel={onOpenCancel} pick={pick} onStepChange={setStep} hideStepper />
+          </div>
+          <div className="span-6 start-7 booking-row__side">
+            <Photo photo={PHOTOS.brush} ratio={16 / 9} className="booking-row__photo" sizes="(max-width: 1023px) 100vw, 588px" />
+            <GoodToKnow settings={settings} />
+          </div>
+        </div>
+        <Faq settings={settings} onCancelClick={onCancelClick} />
+      </div>
+    </section>
+  );
+}
 
 function BookingPortal({ settings }) {
   const [cancel, setCancel] = useState({ open: false, phone: '' });
@@ -36,40 +84,22 @@ function BookingPortal({ settings }) {
     document.getElementById('reservar')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
   }, []);
 
+  // Direct children of <body> (the kit's phone action bar must be `body > nav.actionbar`).
   return (
     <>
-      <a href="#reservar" className="sr-only z-50 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-on focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
-        Ir directo a reservar
-      </a>
-      <div className="flex min-h-dvh w-full flex-col">
-        <SiteHeader settings={settings} onCancelClick={openCancelEmpty} />
-        <main id="contenido" className="flex-1">
-          <Hero settings={settings} onPickService={pickService} />
-
-          <section id="reservar" className="px-4 py-14 sm:px-6 sm:py-20" aria-labelledby="reservar-title">
-            <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:gap-16">
-              <div className="lg:sticky lg:top-28 lg:self-start">
-                <h2 id="reservar-title" className="font-display text-[2.1rem] font-medium leading-[1.05] sm:text-[2.75rem]">
-                  Agenda tu cita
-                </h2>
-                <p className="mt-4 max-w-sm text-[1.05rem] leading-relaxed text-ink-2">
-                  Cuatro pasos y listo. Solo ves los horarios que están libres de verdad, y no necesitas cuenta: tu teléfono es tu llave.
-                </p>
-              </div>
-              <div className="min-w-0">
-                <BookingWizard settings={settings} onOpenCancel={openCancel} pick={pick} />
-              </div>
-            </div>
-          </section>
-
-          <GoodToKnow settings={settings} onCancelClick={openCancelEmpty} />
-          <QuoteBand />
-          <VisitInfo settings={settings} />
-          <Faq settings={settings} />
-          <FinalCta settings={settings} />
-        </main>
-        <SiteFooter settings={settings} />
-      </div>
+      <SiteHeader settings={settings} onCancelClick={openCancelEmpty} />
+      <main id="contenido" className="landing">
+        <Hero settings={settings} onPickService={pickService} />
+        <VisitInfo settings={settings} />
+        <Services settings={settings} onPickService={pickService} />
+        <BookingSection settings={settings} onOpenCancel={openCancel} onCancelClick={openCancelEmpty} pick={pick} />
+      </main>
+      <SiteFooter settings={settings} />
+      <nav className="actionbar" aria-label="Acciones rápidas">
+        <a className="btn btn--primary" href="#reservar">
+          Agendar mi cita
+        </a>
+      </nav>
       <CancelModal open={cancel.open} onClose={closeCancel} settings={settings} initialPhone={cancel.phone} />
     </>
   );

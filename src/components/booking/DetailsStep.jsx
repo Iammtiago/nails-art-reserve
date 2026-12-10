@@ -125,9 +125,9 @@ export function DetailsStep({ service, date, time, contact, onContactChange, rem
 
   return (
     <div>
-      <h2 ref={headingRef} tabIndex={-1} className="section-title outline-none">
+      <h3 ref={headingRef} tabIndex={-1} className="section-title outline-none">
         Tus datos
-      </h2>
+      </h3>
       <p className="mt-1 text-sm text-ink-2">Solo necesitamos tu nombre y tu WhatsApp para confirmar la cita.</p>
 
       <SummaryCard service={service} date={date} time={time} onEdit={onEdit} />

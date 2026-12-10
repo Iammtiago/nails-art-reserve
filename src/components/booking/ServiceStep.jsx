@@ -47,9 +47,9 @@ export function ServiceStep({ services, selectedKey, onSelect, headingRef, phone
 
   return (
     <div>
-      <h2 ref={headingRef} tabIndex={-1} id="step-service-title" className="section-title outline-none">
+      <h3 ref={headingRef} tabIndex={-1} id="step-service-title" className="section-title outline-none">
         Elige tu servicio
-      </h2>
+      </h3>
       <p className="mt-1 text-sm text-ink-2">Te mostraremos los días y las horas libres para ese servicio.</p>
 
       {list.length === 0 ? (

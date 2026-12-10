@@ -1,65 +1,60 @@
 'use client';
 
-import { ArrowDown, ArrowRight, MessageCircle } from 'lucide-react';
+import { ArrowRight, Clock } from 'lucide-react';
 import { useMemo } from 'react';
 import { formatDuration } from '@shared/format.js';
-import { whatsappLink } from '@shared/whatsapp.js';
-import { openStatus } from './landing-utils';
+import { PHOTOS } from './landing-photos';
+import { LOCATION, openStatus } from './landing-utils';
+import { Photo } from './Photo';
+import { serviceIcon } from './service-visuals';
 
-const DOT_TONES = {
-  open: 'bg-success',
-  break: 'bg-warning',
-  closed: 'bg-ink-3',
-};
-
-// The menu shows the whole card up to this many services; the rest are one tap away in the agenda.
-const MENU_LIMIT = 8;
+// The quick-pick shows up to this many services; the rest are one tap away in the agenda.
+const MENU_LIMIT = 6;
 
 function StatusLine({ status }) {
   if (!status) return null;
   return (
-    <p className="flex items-center gap-2.5 text-sm text-ink-2">
-      <span className="relative flex h-2 w-2" aria-hidden="true">
-        <span className={`relative inline-flex h-2 w-2 rounded-full ${DOT_TONES[status.tone] || DOT_TONES.closed}`} />
-      </span>
+    <p className="hero-status">
+      <span className={`hero-status__dot hero-status__dot--${status.tone}`} aria-hidden="true" />
       {status.label}
     </p>
   );
 }
 
-/** The salon's service menu, set like the printed card on the wall. Every row starts a booking. */
-function ServiceMenu({ services, onPickService }) {
+/** «¿Qué te haces hoy?»: every row starts a booking with that service (wizard step 2). */
+function QuickPick({ services, onPickService }) {
   if (!services.length) return null;
   const shown = services.slice(0, MENU_LIMIT);
   const more = services.length - shown.length;
   return (
-    <div className="band hidden rounded-[var(--radius-card)] px-8 pb-7 pt-8 lg:block">
-      <h2 className="font-display text-[1.95rem] font-medium italic leading-tight">¿Qué te haces hoy?</h2>
-      <p className="on-band-2 mt-1 text-[0.95rem]">Toca un servicio y elige tu hora.</p>
-      <ul className="rule-band mt-5 border-t">
-        {shown.map((service) => (
-          <li key={service.key} className="rule-band border-b">
-            <button
-              type="button"
-              onClick={() => onPickService(service)}
-              className="group flex min-h-[56px] w-full items-end gap-3 py-3.5 text-left"
-            >
-              {/* Dot leader: a dotted rule under the whole cell, masked by the band colour behind the words. */}
-              <span className="relative min-w-0 flex-1 font-display text-[1.12rem] leading-snug before:absolute before:inset-x-0 before:bottom-[0.38em] before:border-b before:border-dotted before:border-current before:opacity-50 before:content-['']">
-                <span className="relative bg-primary pr-2 [box-decoration-break:clone] [-webkit-box-decoration-break:clone]">{service.name}</span>
-              </span>
-              <span className="on-band-2 relative shrink-0 text-sm tabular-nums">{formatDuration(service.durationMinutes)}</span>
-              <span className="sr-only">: reservar</span>
-              <ArrowRight
-                aria-hidden="true"
-                className="mb-0.5 h-4 w-4 shrink-0 opacity-60 transition duration-200 group-hover:translate-x-0.5 group-hover:opacity-100"
-              />
-            </button>
-          </li>
-        ))}
+    <div className="pick">
+      <div className="pick__head">
+        <p id="pick-title" className="pick__title">¿Qué te haces hoy?</p>
+        <p className="pick__sub">Toca un servicio y elige tu hora.</p>
+      </div>
+      <ul className="pick__list" aria-labelledby="pick-title">
+        {shown.map((service) => {
+          const Icon = serviceIcon(service.name);
+          return (
+            <li key={service.key}>
+              <button type="button" className="pick__row" onClick={() => onPickService(service)}>
+                <span className="pick__icon" aria-hidden="true">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="pick__name">{service.name}</span>
+                <span className="pick__time">
+                  <Clock aria-hidden="true" className="h-3.5 w-3.5" />
+                  {formatDuration(service.durationMinutes)}
+                </span>
+                <span className="sr-only">: reservar</span>
+                <ArrowRight aria-hidden="true" className="pick__arrow h-4 w-4" />
+              </button>
+            </li>
+          );
+        })}
       </ul>
       {more > 0 ? (
-        <a href="#reservar" className="on-band-2 mt-4 inline-block text-sm underline">
+        <a href="#reservar" className="pick__more link">
           y {more} {more === 1 ? 'servicio más' : 'servicios más'} en la agenda
         </a>
       ) : null}
@@ -70,45 +65,35 @@ function ServiceMenu({ services, onPickService }) {
 export function Hero({ settings, onPickService }) {
   const status = useMemo(() => openStatus(settings), [settings]);
   return (
-    <section id="inicio" className="px-4 pb-16 pt-8 sm:px-6 sm:pb-24 sm:pt-14" aria-labelledby="hero-title">
-      <div className="mx-auto max-w-6xl">
-        <StatusLine status={status} />
-        <h1
-          id="hero-title"
-          className="mt-6 font-display text-[clamp(2.75rem,9vw,6rem)] font-medium leading-[0.98] tracking-[-0.022em]"
-        >
-          <span className="block">Arte y color</span>
-          <span className="stroke-in block pr-[0.12em] italic text-accent-ink">en cada detalle.</span>
-        </h1>
-
-        <div className="mt-10 grid gap-12 lg:mt-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:gap-20">
-          <div className="max-w-xl">
-            <p className="text-pretty text-lg leading-relaxed text-ink-2 sm:text-xl">
-              <span className="text-ink">Tu momento de consentirte comienza aquí.</span> Elige tu servicio, el día y la hora, y en
-              menos de un minuto tendrás tu cita confirmada con tu ticket QR.
+    <section id="inicio" className="hero hero--nails" data-enter aria-labelledby="hero-title">
+      <div className="wrap">
+        <div className="hero-band">
+          <Photo photo={PHOTOS.heroLead} ratio={2} eager sizes="(max-width: 639px) 50vw, 34vw" />
+          <Photo photo={PHOTOS.heroLilac} ratio={2} eager sizes="(max-width: 639px) 50vw, 34vw" />
+          <Photo photo={PHOTOS.french} ratio={2} eager sizes="34vw" className="hero-band__third" />
+        </div>
+        <div className="hero-text grid grid--top hero-nails__grid">
+          <div className="span-6 hero-nails__text">
+            <StatusLine status={status} />
+            <h1 id="hero-title" className="hero-nails__h1">
+              Uñas con arte en {LOCATION.city}
+            </h1>
+            <p className="hero__lead hero-nails__lead">
+              Manicura, pedicura y diseños pintados a mano, con cita. Elige servicio, día y hora, y recibe tu ticket QR en un minuto.
             </p>
-
-            <div className="mt-8 flex flex-col gap-3 min-[420px]:flex-row">
-              <a href="#reservar" className="btn btn-primary btn-lg">
+            <div className="btn-row">
+              <a href="#reservar" className="btn btn--primary">
                 Agendar mi cita
-                <ArrowDown aria-hidden="true" className="h-4 w-4 opacity-80" />
+                <svg className="m-arrow" viewBox="0 0 12 12" aria-hidden="true">
+                  <path className="m-arrow__stem" d="M1 6h8" />
+                  <path className="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5" />
+                </svg>
               </a>
-              {settings.phone ? (
-                <a href={whatsappLink(settings.phone)} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-lg">
-                  <MessageCircle aria-hidden="true" className="h-5 w-5" />
-                  Escríbenos
-                  <span className="sr-only"> por WhatsApp (se abre en otra pestaña)</span>
-                </a>
-              ) : null}
             </div>
-
-            <p className="mt-6 text-sm text-ink-2">
-              <span className="whitespace-nowrap">Lista en 1 minuto</span> · <span className="whitespace-nowrap">Ticket con código QR</span> ·{' '}
-              <span className="whitespace-nowrap">Sin crear cuenta</span>
-            </p>
           </div>
-
-          <ServiceMenu services={settings.services || []} onPickService={onPickService} />
+          <div className="span-6 start-7">
+            <QuickPick services={settings.services || []} onPickService={onPickService} />
+          </div>
         </div>
       </div>
     </section>

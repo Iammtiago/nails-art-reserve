@@ -34,7 +34,7 @@ whatsappRouter.get('/pending', async (_req, res) => {
 whatsappRouter.post(
   '/send-pending',
   requireConfigured,
-  rateLimit({ bucket: 'whatsapp-send-pending', limit: 40, windowMs: 10 * 60 * 1000, message: 'Demasiados envíos seguidos. Espera unos minutos.' }),
+  rateLimit({ bucket: 'whatsapp-send-pending', limit: 120, windowMs: 10 * 60 * 1000, message: 'Demasiados envíos seguidos. Espera unos minutos.' }),
   async (_req, res) => {
     // 9 s of sends: the login, the database and the connection check already used part of the
     // function's 15 s.

@@ -1224,4 +1224,19 @@ describe('«Enviar todos los pendientes»', () => {
     assert.deepEqual(sent.body, { sent: 0, failed: 0, skipped: 0, remaining: 0 });
     assert.equal(sends().length, 0);
   });
+
+  it('never sends a kind Karen switched off after it was queued', async () => {
+    evo.state = 'close';
+    await book(booking());
+    evo.state = 'open';
+    const agent = await loginAgent();
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 1);
+    const off = await agent.put('/api/settings').set(CSRF).send({ notifications: { confirmations: false } });
+    assert.equal(off.status, 200, JSON.stringify(off.body));
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 0);
+    evo.calls = [];
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    assert.deepEqual(sent.body, { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sends().length, 0);
+  });
 });

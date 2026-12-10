@@ -472,7 +472,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function drainOutbox({ deadline, settings, instant = currentInstant(), limit = MAX_PER_RUN, gapMs = 0 }) {
   const remaining = () => deadline - currentInstant().getTime();
   const counts = { sent: 0, failed: 0, skipped: 0 };
-  const due = await Notification.find({ ...SENDABLE, expiresAt: { $gt: instant } }, { _id: 1, kind: 1 })
+  const due = await Notification.find({ ...sendableQuery(settings), expiresAt: { $gt: instant } }, { _id: 1, kind: 1 })
     .sort({ expiresAt: 1 })
     .limit(limit)
     .lean();
@@ -515,6 +515,15 @@ const SENDABLE = {
   attempts: { $lt: MAX_ATTEMPTS },
   kind: { $ne: 'test' },
 };
+// Switch in «Mensajes automáticos» for each kind.
+const KIND_SWITCH = { confirmation: 'confirmations', reminder: 'reminders', rescheduled: 'changes', cancelled: 'changes' };
+
+/** SENDABLE minus the kinds Karen switched off after they were queued: those never go out. */
+function sendableQuery(settings) {
+  const prefs = notificationPrefs(settings);
+  const on = Object.keys(KIND_SWITCH).filter((kind) => prefs[KIND_SWITCH[kind]] !== false);
+  return { ...SENDABLE, kind: { $in: on } };
+}
 // Expired messages younger than this are looked at again: their appointment may still be ahead.
 const REVIVE_WINDOW_MS = 14 * 24 * HOUR_MS;
 const SEND_GAP_MS = 1_500;
@@ -527,10 +536,11 @@ const SEND_GAP_MS = 1_500;
 async function sendableMessages(settings) {
   const instant = currentInstant();
   const fields = { _id: 1, kind: 1, key: 1, appointmentId: 1, appointmentDate: 1, appointmentTime: 1, expiresAt: 1 };
+  const query = sendableQuery(settings);
   const [live, stale] = await Promise.all([
-    Notification.find({ ...SENDABLE, expiresAt: { $gt: instant } }, fields).lean(),
+    Notification.find({ ...query, expiresAt: { $gt: instant } }, fields).lean(),
     Notification.find(
-      { ...SENDABLE, expiresAt: { $lte: instant }, createdAt: { $gte: new Date(instant.getTime() - REVIVE_WINDOW_MS) } },
+      { ...query, expiresAt: { $lte: instant }, createdAt: { $gte: new Date(instant.getTime() - REVIVE_WINDOW_MS) } },
       fields,
     ).lean(),
   ]);

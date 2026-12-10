@@ -324,7 +324,7 @@ Con «Enviar el ticket QR como imagen» encendido (por defecto), la confirmació
 
 - **WhatsApp → Por enviar** lista los mensajes que todavía pueden salir, ordenados por fecha y hora de la cita. Cada tarjeta muestra «Hoy»/«Mañana», el día, el rango de horas, el servicio y el código, y avisa si la cita se canceló o se movió.
 - **Enviar todos (N)** está ahí y en un aviso arriba de **Citas** (solo aparece si hay pendientes; se revisa cada 60 s).
-- `POST /api/admin/whatsapp/send-pending` revisa la conexión, encola los recordatorios que tocan y manda hasta 50 mensajes en 9 s, con 1,5 s entre uno y otro para no parecer envío masivo. El panel repite la llamada hasta vaciar la lista (máximo 12 rondas).
+- `POST /api/admin/whatsapp/send-pending` revisa la conexión, encola los recordatorios que tocan y manda hasta 50 mensajes en 9 s, con 1,5 s entre uno y otro para no parecer envío masivo. El panel repite la llamada hasta vaciar la lista (máximo 12 rondas; se detiene si una ronda tiene fallos).
 - Los «Sin confirmar» no se incluyen: siguen pidiendo «Reintentar» a mano.
 - **Revivir vencidos.** Un mensaje vencido de los últimos 14 días vuelve a salir si todavía sirve: la cita sigue igual y no ha empezado (al recordatorio le deben quedar al menos 10 minutos).
 

@@ -223,7 +223,7 @@ Envía ahora lo pendiente → `{ sent, failed, skipped, remaining }`.
 - Revisa la conexión, encola los recordatorios que ya tocan y revive mensajes vencidos de los últimos 14 días si su cita sigue igual y no ha empezado.
 - Hasta 50 mensajes en 9 s, con 1,5 s entre uno y otro. Si `remaining > 0`, el panel vuelve a llamar.
 - No incluye los «Sin confirmar» (`uncertain`).
-- Errores: `422 WHATSAPP_OFF` (mensajes apagados), `409 WHATSAPP_NOT_CONNECTED`, `429` (más de 40 llamadas en 10 min).
+- Errores: `422 WHATSAPP_OFF` (mensajes apagados), `409 WHATSAPP_NOT_CONNECTED`, `429` (más de 120 llamadas en 10 min).
 
 ### `POST /api/admin/whatsapp/connect` · `POST /api/admin/whatsapp/logout`
 QR y código para vincular el teléfono · desvincularlo.

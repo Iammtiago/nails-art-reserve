@@ -41,8 +41,9 @@ export function useSendPending({ onDone } = {}) {
         total.skipped += Number(result?.skipped) || 0;
         remaining = Number(result?.remaining) || 0;
         if (alive.current) setProgress({ ...total });
-        // Done, or a round that sent nothing new (WhatsApp failing): stop instead of hammering it.
-        if (!remaining || !(Number(result?.sent) || Number(result?.skipped))) break;
+        // Done, a round that sent nothing new, or one with failures (the next round would only retry
+        // them, burning their attempts and counting them twice): stop instead of hammering it.
+        if (!remaining || Number(result?.failed) || !(Number(result?.sent) || Number(result?.skipped))) break;
       }
       if (total.sent) toast.success(`${pluralize(total.sent, 'mensaje enviado', 'mensajes enviados')}.`);
       if (total.failed) toast.error(`${pluralize(total.failed, 'mensaje falló', 'mensajes fallaron')}. Revisa el motivo en cada uno.`);

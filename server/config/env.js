@@ -20,7 +20,7 @@ export function env() {
       .map((o) => o.trim())
       .filter(Boolean),
     apiPort: Number(process.env.API_PORT) || 4000,
-    // Scheduled jobs (GitHub Actions every 10 minutes) send «Authorization: Bearer <CRON_SECRET>».
+    // Scheduled jobs (cron-job.org every 10 minutes) send «Authorization: Bearer <CRON_SECRET>».
     cronSecret: (process.env.CRON_SECRET || '').trim(),
     // Evolution API (WhatsApp). Without URL and key no message is sent and nothing breaks.
     evolution: {

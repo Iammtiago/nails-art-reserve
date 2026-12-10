@@ -18,7 +18,7 @@ export function markArrival(req, _res, next) {
 
 const digest = (value) => createHash('sha256').update(String(value), 'utf8').digest();
 
-/** Only the scheduler (GitHub Actions) or someone holding CRON_SECRET may run these jobs. */
+/** Only the scheduler (cron-job.org) or someone holding CRON_SECRET may run these jobs. */
 function requireCronSecret(req, _res, next) {
   const secret = env().cronSecret;
   const given = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');

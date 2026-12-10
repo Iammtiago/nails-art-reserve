@@ -1,0 +1,372 @@
+# Cambios: mensajes automáticos por WhatsApp · Nails Art
+
+Este documento cuenta cómo **Nails Art**, la marca de Karen, empezó a escribirle sola a cada clienta por WhatsApp. Explica qué se construyó, cómo funciona por dentro, qué problemas encontró la revisión y cómo se corrigieron. También explica cómo se configura y cómo se opera en el día a día.
+
+Solo habla de WhatsApp automático. Las reservas, el portal y el panel están en [`docs/CAMBIOS-RESERVAS.md`](CAMBIOS-RESERVAS.md). La guía detallada para montar el servidor está en [`docs/whatsapp-evolution.md`](whatsapp-evolution.md); aquí no se repite, solo se resume y se enlaza.
+
+Convenciones:
+
+- Los commits se citan con su SHA corto (`e24e01f`) y los PR con su enlace completo.
+- Las fechas salen del historial de git (hora de Venezuela).
+- **Clienta** es quien reserva desde la web. **Karen** es la dueña y usa el panel `/admin`.
+- **Aviso** es una confirmación, un aviso de cambio de hora o un aviso de cancelación. El **recordatorio** se cuenta aparte.
+- Este documento nombra variables y secretos, **nunca sus valores**.
+
+---
+
+## 1. Resumen
+
+**El objetivo.** Antes, la clienta solo podía mandarle su ticket a Karen a mano con un enlace `wa.me`. Ahora la app le escribe sola desde el WhatsApp del negocio:
+
+| Mensaje | Cuándo sale |
+|---|---|
+| Confirmación | Al reservar en https://nails-art-sc.vercel.app o cuando Karen agenda la cita desde el panel |
+| Recordatorio | Antes de la cita: 1 hora por defecto; Karen elige 30 min, 1 h, 1 h 30, 2 h o 3 h |
+| Reagendada | Cuando la cita cambia de día u hora, la mueva la clienta o Karen |
+| Cancelada | Cuando la clienta o Karen cancelan |
+
+**La regla que nunca se rompe:** WhatsApp no puede tumbar una reserva. Si el envío falla, la cita igual queda guardada y el mensaje espera su turno.
+
+**Dónde está hoy.** Todo esto está en `main` desde dos PR:
+
+- PR #14 (`e24e01f`, 8 dic 2026): la función completa.
+- PR #15 (`c4cc5f3`, 9 dic 2026): los arreglos de una revisión adversarial.
+
+Con PR #15 pasaron las 120 pruebas automáticas y el build.
+
+Sin las variables de Evolution API la app no envía nada y sigue funcionando igual que antes.
+
+---
+
+## 2. Arquitectura
+
+### 2.1 Las piezas
+
+```
+Reserva / cambio ──► API en Vercel (iad1) ──► Evolution API en Render (Virginia) ──► WhatsApp de la clienta
+                          ▲                          │
+                          │                          └── sesión de WhatsApp guardada en Postgres (Neon)
+GitHub Actions ───────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
+```
+
+| Pieza | Qué hace | Dónde se ve en el repo |
+|---|---|---|
+| **App en Vercel** | Guarda cada mensaje, lo arma y se lo pide a Evolution. Región `iad1`, funciones de 15 s como máximo | `vercel.json` |
+| **Evolution API** | Servidor Docker aparte que mantiene abierta la sesión de WhatsApp Web del negocio. Imagen `evoapicloud/evolution-api`, plan gratis de Render, región `virginia` | `deploy/evolution/render.yaml` |
+| **Postgres en Neon** | Base de datos de Evolution: guarda la sesión para no escanear el QR otra vez tras un reinicio. Conviene crearla en la región US East, cerca de Render (Virginia) y Vercel (`iad1`). La región se elige en el panel de Neon y no queda en el repo | variable `DATABASE_CONNECTION_URI` de Render |
+| **GitHub Actions** | Llama a la app cada 10 minutos para mandar recordatorios y reintentos. Antes despierta a Evolution si tiene el secreto `EVOLUTION_URL` | `.github/workflows/whatsapp-cron.yml` |
+
+**¿Por qué GitHub Actions y no un cron de Vercel?** El plan gratis de Vercel solo permite crons diarios. GitHub Actions es gratis en repos públicos.
+
+El trabajo corre en los minutos 3, 13, 23… de cada hora (`'3-59/10 * * * *'`), no en el minuto 0. En el minuto 0 GitHub retrasa o salta más ejecuciones.
+
+El repo es público, así que el registro de la Action también lo es. Por eso la Action solo imprime el código HTTP, nunca la respuesta de la app ni la dirección de Evolution.
+
+### 2.2 La bandeja de salida (`Notification`)
+
+Cada mensaje se guarda primero en la colección `notifications` (`server/models/Notification.js`) y después se envía.
+
+- **Clave única por mensaje.** Así cada mensaje existe una sola vez, aunque el trabajo corra repetido o tarde:
+  - `confirmation:<cita>` y `cancelled:<cita>`
+  - `rescheduled:<cita>:<número de cambio>`
+  - `reminder:<cita>:<fecha>:<hora>`
+- **Tipos:** `confirmation`, `reminder`, `rescheduled`, `cancelled` y `test` (la prueba del panel).
+- **Estados y cómo se ven en el panel:**
+
+  | Estado | En el panel | Qué significa |
+  |---|---|---|
+  | `pending` | Pendiente | Espera su envío |
+  | `sending` | Enviando | Un proceso lo tomó y lo está mandando |
+  | `sent` | Enviado | Evolution lo aceptó |
+  | `failed` | Falló | No salió. El trabajo lo reintenta hasta completar 4 intentos mientras siga sirviendo. Si el número no tiene WhatsApp, no se reintenta solo |
+  | `failed` + `uncertain` | Sin confirmar | No sabemos si llegó. Solo sale otra vez con «Reintentar» |
+  | `skipped` | Omitido | No se mandó a propósito: la cita cambió, ya era tarde o lo frenó el límite contra abusos |
+
+- **Vencimiento (`expiresAt`):**
+  - El recordatorio vale hasta 10 minutos antes de la cita.
+  - Los avisos valen hasta 6 horas, y nunca después de que empiece la cita.
+- **`bySalon`:** marca los avisos que salen porque Karen actuó desde el panel. No cuentan para el límite por número (sección 4.4).
+- **Limpieza:** el historial se borra solo a los 120 días. Las citas nunca se tocan.
+
+### 2.3 Los textos (`shared/whatsapp-messages.js`)
+
+- Son funciones puras. El servidor las usa para enviar y el panel las usa para las vistas previas («Así le llegan»).
+- Usan el formato de WhatsApp: `*negrita*`, `_cursiva_` y `~tachado~` (en «Reagendada», la hora vieja sale tachada).
+- La regla «¿le llegará recordatorio?» vive aquí, en `willGetReminder`. La usan el trabajo programado para encolarlo y los textos para prometerlo. Así nunca se contradicen.
+- Los mensajes enlazan a `/?citas=1`, que abre «Mis citas» en el portal.
+
+### 2.4 Los teléfonos (`shared/phone.js`)
+
+Un mismo WhatsApp se puede escribir de varias formas en México, Argentina y Brasil (por ejemplo, con o sin el `1` de +52 1 o el `9` de +54 9).
+
+- `whatsappCanonical(digits)` reduce el número a una sola forma, la misma que usa Evolution para el chat.
+- `whatsappSpellings(digits)` devuelve todas las formas guardadas que son el mismo WhatsApp.
+- Solo se usan para contar y limitar. Los teléfonos se guardan tal como se escribieron, así que las citas y clientas viejas siguen encontrándose sin migrar datos.
+
+### 2.5 La sección WhatsApp del panel
+
+En **Panel → WhatsApp** (`src/components/admin/whatsapp/`) Karen tiene:
+
+- **Conexión:** «Conectar WhatsApp» muestra un QR que se renueva cada 40 s. También hay un código para vincular sin cámara. Ya conectado, se ven el número y el nombre del perfil, y el botón **Desconectar**.
+- **Mensajes automáticos:** interruptor general («Enviar mensajes por WhatsApp»), «Confirmación al reservar», «Recordatorio antes de la cita» con «¿Cuánto antes?» y «Avisos de cambios».
+- **Enviar una prueba** a cualquier número.
+- **Así le llegan:** vista previa de cada mensaje.
+- **Últimos mensajes:** los 30 más recientes con su estado, intentos y error, y el botón **Reintentar** en los que fallaron.
+
+Además:
+
+- El ticket del portal dice si la confirmación ya salió o si llega en unos minutos.
+- La ventana «Nueva cita» del panel le dice lo mismo a Karen.
+
+---
+
+## 3. Cómo se construyó (PR #14)
+
+PR: https://github.com/Iammtiago/nails-art-reserve/pull/14 · commit `e24e01f` · 8 dic 2026
+
+**Qué entró**
+
+- Confirmación, recordatorio, aviso de cambio y aviso de cancelación, con textos cálidos en español.
+- La bandeja de salida con clave única, envío inmediato y hasta 4 intentos mientras el mensaje siga sirviendo.
+- Antes de enviar se revisa que la cita siga igual. Si se movió o se canceló, el mensaje viejo se descarta.
+- La ruta `GET /api/cron/whatsapp`, protegida con `CRON_SECRET`, y la Action que la llama cada 10 minutos.
+- La sección WhatsApp del panel (sección 2.5) y el enlace `/?citas=1`.
+- Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` no se envía nada.
+- La guía `docs/whatsapp-evolution.md` y el blueprint `deploy/evolution/render.yaml`.
+
+**Cómo se probó.** 89 pruebas en verde, 13 de ellas nuevas para WhatsApp. También se probó en local contra un Evolution falso: QR, conexión, prueba, confirmación al reservar y el enlace `?citas=1`.
+
+---
+
+## 4. La revisión adversarial y sus arreglos (PR #15)
+
+PR: https://github.com/Iammtiago/nails-art-reserve/pull/15 · commit `c4cc5f3` · 9 dic 2026
+
+Después de PR #14 se hizo una revisión que buscaba a propósito cómo romper el envío. Según el PR, salieron 16 hallazgos y 24 puntos de verificación. Todo se arregló en un solo commit, con 120 pruebas en verde y el build OK.
+
+Aquí van agrupados por tipo de problema.
+
+### 4.1 El trabajo programado podía cortarse a mitad de un envío
+
+**Qué pasaba.**
+
+- El trabajo tenía 9 s de presupuesto, contados desde que empezaba a correr, después de conectar la base de datos.
+- Cada envío podía esperar hasta 8 s. Un envío que arrancaba cerca del final pasaba el límite de 15 s de Vercel.
+- La función moría con el mensaje en `sending`. Al vencer el bloqueo, otra corrida lo volvía a tomar y podía **mandarlo dos veces**.
+
+**Cómo se arregló.**
+
+- `markArrival` anota la hora de llegada antes de conectar la base. El trabajo termina 13 s después de esa hora (`RUN_DEADLINE_MS`), 2 s antes del límite.
+- Un envío solo arranca si le quedan al menos 4 s de espera (`MIN_SEND_TIMEOUT_MS`) más 1,5 s de margen. Si no, el mensaje se devuelve intacto y sale en la próxima corrida.
+- Ningún mensaje en `sending` se vuelve a tomar solo.
+- Los avisos salen antes que los recordatorios. Así, después de una caída, la confirmación nunca llega después del recordatorio.
+- Un mensaje con error ya no corta la corrida para los demás.
+
+### 4.2 Envíos que quizás llegaron: «Sin confirmar» y «Reintentar»
+
+**Qué pasaba.** Si Evolution tardaba en responder, no había forma de saber si el mensaje ya había salido. El reintento automático podía duplicarlo.
+
+**Cómo se arregló.**
+
+- `server/lib/evolution.js` separa dos casos:
+  - **Nunca salió:** errores de red antes de enviar (por ejemplo `ECONNREFUSED`, `ENOTFOUND` o un error de certificado). Se reintenta normal.
+  - **Quizás salió:** el envío se cortó por tiempo o por un error de red desconocido. El error queda marcado como ambiguo.
+- Un envío ambiguo queda `failed` con `uncertain: true` y el texto «No sabemos si llegó…». En el panel sale como **Sin confirmar**.
+- El trabajo nunca lo reintenta solo. Karen revisa el chat y, si no llegó, toca **Reintentar**: es el único camino.
+- Si una corrida murió en pleno envío, la siguiente marca ese mensaje igual: «No sabemos si llegó (el envío se cortó a la mitad)».
+- Si Karen agenda desde el panel y pasa esto, la ventana le dice: «No sabemos si le llegó la confirmación por WhatsApp: revisa el chat con ella».
+- La prueba del panel responde el mismo aviso en vez de un error genérico.
+
+### 4.3 El texto se arma de nuevo justo antes de enviar
+
+**Qué pasaba.** El texto se armaba al guardar el mensaje. Un reintento podía decir «falta 1 hora» cuando faltaban 20 minutos, o salir al número viejo si Karen lo había corregido.
+
+**Cómo se arregló.**
+
+- Antes de cada envío se vuelve a leer la cita y se arma el texto otra vez: minutos que faltan, «Hoy/Mañana», nombre y número.
+- El historial del panel guarda lo que de verdad se envió y a quién.
+- Un aviso de cambio solo se rearma si ese cambio sigue siendo el último. Si no, la línea «Antes:» saldría mal.
+- Un recordatorio con menos de 10 minutos para la cita se omite: ya no ayuda.
+- Un aviso de una cita que ya empezó se omite. Antes un aviso podía durar 30 minutos aunque la cita empezara antes.
+- La confirmación solo promete el recordatorio si de verdad va a salir. Si reservó muy cerca de la hora (con el valor por defecto, menos de ~1 h 30 min antes), no se promete.
+
+### 4.4 Límite de avisos por número (6 en 24 horas)
+
+**Qué pasaba.** Alguien podía usar la página pública para reservar, cancelar y reagendar en bucle con el número de otra persona. Cada acción mandaba un WhatsApp desde el número del negocio, y un envío así puede hacer que WhatsApp bloquee ese número.
+
+**Cómo se arregló.**
+
+- Un mismo WhatsApp recibe como mucho **6 avisos en 24 horas** (`MAX_NOTICES_PER_PHONE_PER_DAY`). Se cuenta con `whatsappSpellings`, así que escribir el número de otra forma no reinicia la cuenta.
+- Los avisos retenidos quedan como **Omitido** con el motivo, para que Karen los vea.
+- Cuando un número llega al límite, también se frenan sus recordatorios.
+- **Lo que hace Karen desde el panel siempre se avisa** y no cuenta para el límite (`bySalon`). El panel está detrás del inicio de sesión.
+- El conteo se repite después de guardar el aviso. Si varias acciones llegan al mismo tiempo, solo salen las que caben en el límite.
+
+### 4.5 Reservas en ráfaga contra un mismo número
+
+**Qué pasaba.** Varias peticiones al mismo tiempo podían pasar juntas los límites, porque todas contaban antes de que ninguna guardara.
+
+**Cómo se arregló.**
+
+- **Límite por número en las rutas públicas** (`successLimit`): reservar, cancelar y reagendar tienen cada una un tope de 6 operaciones exitosas por hora por número, además del límite por IP.
+  - Cada petición suma de una vez, así que dos simultáneas no pasan juntas.
+  - Solo cuentan las que salen bien. Un intento fallido con el número de alguien no la deja bloqueada.
+- **Máximo de citas activas por número** (`maxActivePerPhone`, de Configuración): después de guardar se cuenta otra vez. Se quedan las más antiguas; la sobrante se borra, su horario se libera y la clienta recibe el error de límite.
+- **Confirmación retenida, recordatorio retenido:** si el límite frenó la confirmación de una cita (o el aviso de su último cambio), su recordatorio también se omite. Si no, la ráfaga solo llegaría más tarde.
+
+### 4.6 Tope de 3 cambios hechos por la clienta
+
+**Qué pasaba.** Reagendar una y otra vez desde «Mis citas» mandaba un WhatsApp en cada cambio.
+
+**Cómo se arregló.**
+
+- La clienta puede mover su cita ella misma **hasta 3 veces** (`clientRescheduleCount`).
+- Después ve: «Ya cambiaste esta cita 3 veces. Para moverla otra vez, escríbenos por WhatsApp y te ayudamos.»
+- El tope va dentro de la misma operación de guardado, así que dos cambios simultáneos no lo pasan.
+- Los cambios que hace Karen no tienen tope.
+
+### 4.7 Nombres que se volvían enlaces
+
+**Qué pasaba.** Un nombre como «evil.com» era válido y salía en el saludo, donde WhatsApp lo convierte en enlace.
+
+**Cómo se arregló.**
+
+- Al guardar, un punto entre dos letras recibe un espacio: «Ma.José» queda «Ma. José» y «evil.com» queda «evil. com».
+- El punto solo se acepta cerrando una inicial («J.», «Ma.») o en «M.ª».
+- El saludo usa solo letras, acentos, apóstrofos y guiones del primer nombre: «Ma.José Pérez» saluda «¡Hola, Ma!».
+- «M.ª José» conserva el ordinal: «¡Hola, M.ª!».
+
+### 4.8 Secreto del cron comparado en tiempo constante
+
+**Qué pasaba.** La ruta comparaba primero el largo del secreto. Eso deja adivinar el largo, y con caracteres especiales la comparación podía lanzar un error en vez de responder 401.
+
+**Cómo se arregló.** Se compara el hash SHA-256 de los dos valores con `timingSafeEqual`. Siempre tarda lo mismo y nunca lanza error. El secreto sigue exigiendo 16 caracteres o más.
+
+### 4.9 Un fallo de la base antes de enviar dejaba el mensaje atascado
+
+**Qué pasaba.** Si la base fallaba al preparar el mensaje, quedaba en `sending` y terminaba como «No sabemos si llegó», aunque nunca había salido.
+
+**Cómo se arregló.** Hasta el envío nada sale del servidor. Si algo falla antes, el mensaje se devuelve tal como estaba y el intento no cuenta (`handBack`). La próxima corrida lo manda.
+
+### 4.10 Números de México, Argentina y Brasil
+
+**Qué pasaba.** El mismo WhatsApp escrito de dos formas contaba como dos números. Eso dejaba saltar los límites.
+
+**Cómo se arregló.** `whatsappCanonical` y `whatsappSpellings` (sección 2.4) unifican el conteo. Los datos guardados no se migraron: se buscan todas sus formas.
+
+### 4.11 Evolution dormido: 503 y despertador
+
+**Qué pasaba.** El plan gratis de Render duerme el servidor, y despertarlo tarda hasta un minuto. La app en Vercel solo puede esperar unos segundos, y la Action no sabía que tenía que reintentar.
+
+**Cómo se arregló.**
+
+- Si Evolution no responde (`unreachable`) o está vinculando (`connecting`), `/api/cron/whatsapp` responde **503**.
+- La Action reintenta 2 veces, con 20 s entre intentos. Solo cuenta como éxito un `200`.
+- Un paso nuevo de la Action despierta a Evolution antes de llamar a la app. Usa el secreto `EVOLUTION_URL` y espera hasta 90 s por intento.
+- Al reservar, cancelar o reagendar, la app mira la conexión 1,5 s como mucho. Si WhatsApp no está listo, el mensaje queda en la bandeja y la clienta no espera.
+
+---
+
+## 5. Configuración paso a paso
+
+Aquí solo van los **nombres**. Los valores se ponen directo en cada servicio y nunca se escriben en el repo, en documentos ni en chats.
+
+El detalle de cada paso está en [`docs/whatsapp-evolution.md`](whatsapp-evolution.md).
+
+1. **Neon.** Crea un proyecto (conviene la región US East) y copia su cadena de conexión.
+
+2. **Render.** Crea el servicio con el blueprint `deploy/evolution/render.yaml` (o a mano con la imagen `evoapicloud/evolution-api`). Variables:
+
+   | Variable | Nota |
+   |---|---|
+   | `SERVER_URL` | La URL que Render le da al servicio. Se escribe a mano |
+   | `SERVER_PORT`, `PORT` | Fijas en el blueprint |
+   | `AUTHENTICATION_API_KEY` | El blueprint la genera. Es la misma que `EVOLUTION_API_KEY` en Vercel |
+   | `DATABASE_PROVIDER` | Fija (`postgresql`) |
+   | `DATABASE_CONNECTION_URI` | La cadena de Neon. Se escribe a mano |
+   | `DATABASE_SAVE_DATA_INSTANCE`, `DATABASE_SAVE_DATA_NEW_MESSAGE`, `DATABASE_SAVE_MESSAGE_UPDATE`, `DATABASE_SAVE_DATA_CONTACTS`, `DATABASE_SAVE_DATA_CHATS` | Fijas. Solo se guarda la sesión, no los chats |
+   | `CACHE_REDIS_ENABLED`, `CACHE_LOCAL_ENABLED` | Fijas |
+   | `DEL_INSTANCE` | Fija |
+   | `CONFIG_SESSION_PHONE_CLIENT` | Fija (`Nails Art`). Es el nombre que se ve en «Dispositivos vinculados» |
+   | `LOG_LEVEL` | Fija |
+
+3. **Vercel** (entorno Production):
+
+   | Variable | Nota |
+   |---|---|
+   | `EVOLUTION_API_URL` | URL pública de Evolution, sin barra final |
+   | `EVOLUTION_API_KEY` | La `AUTHENTICATION_API_KEY` de Render |
+   | `EVOLUTION_INSTANCE` | Opcional. Por defecto es `nails-art` |
+   | `CRON_SECRET` | Secreto largo, de 16 caracteres o más |
+
+   Después de cambiarlas, vuelve a desplegar.
+
+4. **GitHub** (repo → Settings → Secrets and variables → Actions):
+
+   | Tipo | Nombre | Nota |
+   |---|---|---|
+   | Secret | `CRON_SECRET` | El mismo valor que en Vercel |
+   | Variable | `APP_URL` | `https://nails-art-sc.vercel.app` |
+   | Secret | `EVOLUTION_URL` | Opcional: la URL de Evolution, para despertarla. Va como secreto porque las variables salen sin ocultar en el registro público |
+
+5. **Vincular y probar.** En el panel, vincula el WhatsApp del negocio y manda una prueba (sección 6.1).
+
+---
+
+## 6. Operación
+
+### 6.1 Conectar el WhatsApp
+
+1. Entra a **Panel → WhatsApp** y toca **Conectar WhatsApp**.
+2. En el teléfono del negocio abre WhatsApp → Dispositivos vinculados → Vincular un dispositivo.
+3. Escanea el QR. Si no hay cámara, usa «Vincular con el número de teléfono» y escribe el código que muestra el panel.
+4. Cuando diga «¡Listo! WhatsApp quedó conectado», manda una prueba desde **Enviar una prueba**.
+
+Si el QR vence sin escanearse, toca **Generar otro código**.
+
+### 6.2 Cambiar a otro teléfono
+
+1. Toca **Desconectar** y confirma. El panel avisa que las clientas dejan de recibir mensajes hasta vincular otro teléfono.
+2. Toca **Conectar WhatsApp** y escanea el QR con el teléfono nuevo.
+
+**¿Qué pasa con los mensajes mientras tanto?**
+
+- Al reservar, la app ve que WhatsApp no está conectado y deja el mensaje en la bandeja como pendiente.
+- Con WhatsApp desconectado, el trabajo programado no intenta enviar, así que no gasta intentos.
+- Al reconectar, la siguiente corrida manda lo pendiente que todavía sirva:
+  - recordatorios, hasta 10 minutos antes de su cita;
+  - avisos, hasta 6 horas y nunca después de que empiece la cita.
+- Lo que venció mientras tanto ya no sale.
+
+### 6.3 Si Render se duerme
+
+- El plan gratis duerme Evolution tras 15 minutos sin visitas.
+- Con `EVOLUTION_URL` en GitHub, cada corrida lo despierta primero.
+- Si aun así no responde, la app contesta 503, la Action reintenta y los mensajes esperan en la bandeja.
+- GitHub puede retrasar o saltar corridas. Para que nunca se duerma, [`docs/whatsapp-evolution.md`](whatsapp-evolution.md) recomienda un pinger externo gratuito que visite la raíz de Evolution cada 5 minutos.
+
+La sesión queda guardada en Neon. Si algún día se cae, el panel muestra «Desconectado» y basta con volver a escanear el QR.
+
+### 6.4 Problemas frecuentes
+
+| Síntoma | Causa | Qué hacer |
+|---|---|---|
+| La Action falla con «Falta el secreto CRON_SECRET o la variable APP_URL en GitHub.» | Faltan esos nombres en GitHub. La Action sale con error en cada corrida hasta que estén | Créalos como dice la sección 5, paso 4 |
+| La Action marca `HTTP 401` | `CRON_SECRET` no coincide entre GitHub y Vercel, o tiene menos de 16 caracteres | Pon el mismo valor en los dos lados y vuelve a desplegar Vercel |
+| La Action marca `HTTP 503` | Evolution está dormido (`unreachable`) o vinculando (`connecting`) | Revisa que Render esté arriba. Añade `EVOLUTION_URL` o el pinger externo |
+| La respuesta dice `skipped: not_configured` | Faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY` en Vercel | Ponlas y vuelve a desplegar |
+| Un mensaje dice **Sin confirmar** | Evolution tardó y no sabemos si llegó | Revisa el chat con la clienta. Si no le llegó, toca **Reintentar** |
+| Un mensaje dice **Omitido** | La cita cambió, ya era tarde o lo frenó el límite contra abusos | Lee el motivo debajo del mensaje. No hace falta hacer nada |
+| La Action dejó de correr | GitHub apaga los trabajos programados de repos públicos tras 60 días sin actividad | Reactívala en la pestaña Actions |
+
+Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolution.md`](whatsapp-evolution.md#probar-a-mano).
+
+---
+
+## 7. Pendientes
+
+- **Dejar la configuración completa:** que la Action deje de fallar por falta de `CRON_SECRET` o `APP_URL`, vincular el teléfono y mandar una prueba real.
+- **Pinger externo** cada 5 minutos para que Evolution no se duerma. Es lo que recomienda la guía.
+- **Fijar la versión de Evolution.** El blueprint usa la etiqueta `latest`, así que una actualización de la imagen puede cambiar el comportamiento sin aviso.
+- **Cuidar el número.** Evolution usa WhatsApp Web por detrás y no es la API oficial de Meta. Conviene usar WhatsApp Business y no mandar mensajes masivos.
+- **Vigilar la Action** por si GitHub la apaga tras 60 días sin actividad en el repo.

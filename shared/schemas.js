@@ -235,6 +235,24 @@ export const timeBlockSchema = z
   })
   .refine((v) => toMinutes(v.end) > toMinutes(v.start), { message: 'La hora final debe ser después de la inicial.', path: ['end'] });
 
+// ---------- analytics (Análisis) ----------
+
+/** Periods of the Análisis page: last 30 days, 90 days or 12 months (365 days) up to today. */
+export const ANALYTICS_RANGES = Object.freeze({ '30d': 30, '90d': 90, '365d': 365 });
+export const ANALYTICS_RANGE_KEYS = Object.freeze(Object.keys(ANALYTICS_RANGES));
+
+const analyticsRange = z.enum(ANALYTICS_RANGE_KEYS, { error: 'Elige un periodo: 30 días, 90 días o 12 meses.' });
+
+export const analyticsQuerySchema = z.object({
+  range: analyticsRange.default('30d'),
+});
+
+/** `refresh: true` («Regenerar») skips the saved analysis and asks the AI again. */
+export const insightsRequestSchema = z.strictObject({
+  range: analyticsRange,
+  refresh: z.boolean().optional().default(false),
+});
+
 // ---------- settings ----------
 
 export const workingDaySchema = z

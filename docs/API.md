@@ -148,3 +148,46 @@ Las citas canceladas no se incluyen.
 
 ### `POST /api/admin/blocked-dates` · `DELETE /api/admin/blocked-dates/:date`
 Cuerpo `{ date, reason? }` → `201 { blockedDates, affectedAppointments }`. No se puede bloquear un día pasado (`422`). Bloquear no cancela citas existentes.
+
+### Análisis
+
+Cifras del negocio y análisis con IA (Google Gemini, plan gratuito). Solo cifras agregadas: estas rutas nunca devuelven ni envían nombres, teléfonos, códigos ni ids de citas. Los horarios ocupados (`kind: 'block'`) no cuentan.
+
+#### `GET /api/admin/analytics?range=30d|90d|365d`
+`range` por defecto `30d` (otro valor → `422 VALIDATION`). Periodo = los últimos N días hasta hoy (hora del salón), comparado con los N días anteriores.
+```json
+{ "range": "30d", "days": 30, "period": { "from": "2026-10-18", "to": "2026-11-16" }, "previousPeriod": { "from", "to" }, "now",
+  "totals": { "appointments", "completed", "cancelled", "noShow", "pending", "attendanceRate", "cancellationRate", "noShowRate" },
+  "previous": { …mismos campos… },
+  "trend": { "appointments", "completed", "cancelled", "attendanceRate", "cancellationRate" },
+  "byService": [{ "key", "name", "count", "minutes", "cancelled", "completed", "noShow", "share" }],
+  "byWeekday": [{ "dayOfWeek", "label", "shortLabel", "isOpen", "count", "minutes" }],
+  "byHour": [{ "hour", "count" }],
+  "busiestDays": [{ "date", "dayOfWeek", "count", "minutes" }],
+  "clients": { "total", "new", "returning", "newShare" },
+  "leadTime": { "averageDays", "sameDay", "oneToTwoDays", "threeToSevenDays", "moreThanWeek" },
+  "reschedules": { "appointments", "moves", "lastByClient", "lastBySalon", "rate" },
+  "sources": { "online", "admin", "onlineShare" },
+  "occupancy": { "bookedMinutes", "capacityMinutes", "blockedMinutes", "rate" },
+  "upcoming": { "appointments" } }
+```
+- `noShow` = cita de un día pasado que sigue «confirmada» (nunca se marcó «Asistió»). `pending` = las de hoy aún por atender.
+- `attendanceRate` = `completed / (completed + noShow)`; `cancellationRate` = `cancelled / appointments`. Las tasas son fracciones de 0 a 1 (`null` si no hay con qué dividir).
+- `trend` de conteos = cambio relativo (`0.25` = +25 %); de tasas = diferencia en puntos (`0.05` = 5 puntos). `null` sin periodo anterior.
+- `byWeekday` (lunes primero), `byHour`, `busiestDays` y `byService.count/minutes` no cuentan las canceladas.
+- `clients.total` = clientas con alguna cita en el periodo (cualquier estado). `returning` = ya tenían antes del periodo una cita no cancelada; `new` = el resto (una cita anterior que solo se canceló no la hace recurrente).
+- `leadTime` = días entre el día en que se reservó (zona del salón) y el día de la cita.
+- `occupancy` = minutos de citas no canceladas / minutos abiertos según el horario actual. `capacityMinutes` no incluye los días bloqueados y descuenta `blockedMinutes` (horarios ocupados del salón que no se liberaron).
+- `upcoming` = citas confirmadas de mañana en adelante.
+
+#### `GET /api/admin/analytics/insights?range=`
+`{ configured, insight }`: el análisis guardado de ese periodo si sigue vigente (si no, `insight: null`) y si `GEMINI_API_KEY` está puesta. No gasta cuota.
+
+#### `POST /api/admin/analytics/insights`
+Cuerpo `{ range, refresh? }` → `{ insight: { range, period, model, summary, findings: [{ title, detail }], recommendations: [{ title, detail, priority: 'alta'|'media'|'baja' }], alerts: [{ title, detail }], generatedAt, expiresAt, cached } }`.
+- Envía a Gemini (`gemini-3.5-flash-lite` por defecto, o `GEMINI_MODEL`) solo las cifras agregadas de `GET /api/admin/analytics` más el horario y los servicios activos, y pide la respuesta en JSON con esquema (salida estructurada). La respuesta se valida con zod antes de mostrarse.
+- Se guarda por periodo en la colección `insights` durante **6 horas**: pedirla de nuevo devuelve la guardada (`cached: true`) sin llamar a Google. `refresh: true` («Regenerar») pide una nueva.
+- Máximo **10 llamadas a Gemini por hora por cuenta** (las respuestas guardadas no cuentan) → `429 RATE_LIMITED`.
+- Un periodo sin citas no se analiza: `422 AI_NO_DATA`, sin llamar a Google ni gastar el límite por hora.
+- La espera por Gemini es de 10 s como máximo y nunca pasa del tiempo que le queda a la petición para terminar antes del límite de 15 s de Vercel (se reserva 1 s para guardar y responder).
+- Errores: `503 AI_NOT_CONFIGURED` (falta `GEMINI_API_KEY` en Vercel), `429 AI_QUOTA` (Google agotó la cuota gratuita), `504 AI_TIMEOUT` (la IA no respondió a tiempo), `502 AI_KEY_INVALID` (Google rechazó la clave), `502 AI_MODEL_INVALID` (Google no reconoce `GEMINI_MODEL`), `422 AI_NO_DATA`, `502 AI_BAD_OUTPUT` (respuesta vacía, bloqueada o con otro formato), `502 AI_UNAVAILABLE`, `422 VALIDATION`.

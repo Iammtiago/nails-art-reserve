@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarDays, ClipboardList, ExternalLink, LogOut, MessageCircle, QrCode, Settings, UserCog, Users } from 'lucide-react';
+import { CalendarDays, ChartLine, ClipboardList, ExternalLink, LogOut, MessageCircle, QrCode, Settings, UserCog, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useMemo } from 'react';
@@ -24,14 +24,18 @@ export const ADMIN_NAV = [
 // Outside the bottom bar (five items already fill a 360 px screen): sidebar on desktop, top bar on mobile.
 const ACCOUNTS_NAV = { href: '/admin/cuentas', label: 'Cuentas', icon: UserCog };
 const WHATSAPP_NAV = { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle };
+const ANALYTICS_NAV = { href: '/admin/analisis', label: 'Análisis', icon: ChartLine };
 
-// Sidebar order: WhatsApp right before Configuración, Cuentas last.
+// Sidebar order: Análisis and WhatsApp right before Configuración, Cuentas last.
 const SIDEBAR_NAV = (() => {
   const items = [...ADMIN_NAV];
   const at = items.findIndex((item) => item.href === '/admin/configuracion');
-  items.splice(at < 0 ? items.length : at, 0, WHATSAPP_NAV);
+  items.splice(at < 0 ? items.length : at, 0, ANALYTICS_NAV, WHATSAPP_NAV);
   return [...items, ACCOUNTS_NAV];
 })();
+
+// Shortcuts of the mobile top bar, in this order.
+const TOP_BAR_NAV = [ANALYTICS_NAV, WHATSAPP_NAV, ACCOUNTS_NAV];
 
 function greeting(hour) {
   if (hour < 12) return 'Buenos días';
@@ -129,8 +133,6 @@ export function AdminShell({ children }) {
   const username = status.data?.admin?.username || '';
   const nowMinutes = settingsState.data?.now?.minutes;
   const hello = typeof nowMinutes === 'number' ? greeting(Math.floor(nowMinutes / 60)) : 'Hola';
-  const accountsActive = pathname?.startsWith(ACCOUNTS_NAV.href);
-  const whatsappActive = pathname?.startsWith(WHATSAPP_NAV.href);
 
   return (
     <AdminContext.Provider value={value}>
@@ -196,24 +198,22 @@ export function AdminShell({ children }) {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1">
-                <Link
-                  href={WHATSAPP_NAV.href}
-                  aria-current={whatsappActive ? 'page' : undefined}
-                  className={`btn btn-sm h-11 w-11 !px-0 ${whatsappActive ? 'bg-secondary-soft text-primary-ink' : 'btn-ghost'}`}
-                  aria-label="WhatsApp"
-                  title="WhatsApp"
-                >
-                  <MessageCircle aria-hidden="true" className="h-5 w-5" />
-                </Link>
-                <Link
-                  href={ACCOUNTS_NAV.href}
-                  aria-current={accountsActive ? 'page' : undefined}
-                  className={`btn btn-sm h-11 w-11 !px-0 ${accountsActive ? 'bg-secondary-soft text-primary-ink' : 'btn-ghost'}`}
-                  aria-label="Cuentas"
-                  title="Cuentas"
-                >
-                  <UserCog aria-hidden="true" className="h-5 w-5" />
-                </Link>
+                {TOP_BAR_NAV.map((item) => {
+                  const Icon = item.icon;
+                  const active = pathname?.startsWith(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      aria-current={active ? 'page' : undefined}
+                      className={`btn btn-sm h-11 w-11 !px-0 ${active ? 'bg-secondary-soft text-primary-ink' : 'btn-ghost'}`}
+                      aria-label={item.label}
+                      title={item.label}
+                    >
+                      <Icon aria-hidden="true" className="h-5 w-5" />
+                    </Link>
+                  );
+                })}
                 <button type="button" onClick={logout} className="btn btn-ghost btn-sm h-11 w-11 !px-0" aria-label="Cerrar sesión" title="Cerrar sesión">
                   <LogOut aria-hidden="true" className="h-5 w-5" />
                 </button>

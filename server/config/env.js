@@ -28,6 +28,12 @@ export function env() {
       apiKey: (process.env.EVOLUTION_API_KEY || '').trim(),
       instance: (process.env.EVOLUTION_INSTANCE || '').trim() || 'nails-art',
     },
+    // Google Gemini (Análisis con IA). Without the key the stats still work; only the AI panel says it is off.
+    gemini: {
+      apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+      // Optional override; the default is a free-tier Flash model (see insights.service.js).
+      model: (process.env.GEMINI_MODEL || '').trim(),
+    },
     rateLimitsEnabled: nodeEnv !== 'test' || process.env.ENFORCE_RATE_LIMIT === '1',
   };
 }

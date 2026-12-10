@@ -34,7 +34,9 @@ export function createApp() {
   app.use('/api/settings', express.json({ limit: '4mb' }));
   app.use(express.json({ limit: '32kb' }));
   app.use(cookieParser());
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
+    // Real arrival time (not the test clock): the AI analysis sizes its wait to the function's maxDuration.
+    req.receivedAt = Date.now();
     res.set('Cache-Control', 'no-store');
     next();
   });

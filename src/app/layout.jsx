@@ -1,12 +1,12 @@
-import { Inter, Playfair_Display } from 'next/font/google';
+import { Bodoni_Moda, Jost } from 'next/font/google';
 import { headers } from 'next/headers';
 import { buildThemeTokens, themeTokensToCss } from '../../shared/color.js';
 import { Providers } from '@/components/Providers';
 import { getPublicSettings, getThemeColors } from '@/lib/server-settings';
 import './globals.css';
 
-const sans = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
-const display = Playfair_Display({ subsets: ['latin'], variable: '--font-display', display: 'swap' });
+const sans = Jost({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
+const display = Bodoni_Moda({ subsets: ['latin'], style: ['normal', 'italic'], axes: ['opsz'], variable: '--font-display', display: 'swap' });
 
 // Theme and settings come from the database on every request (editable from the panel),
 // and the CSP nonce is per request, so the app renders dynamically.

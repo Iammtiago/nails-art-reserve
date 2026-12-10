@@ -24,6 +24,8 @@
   --color-primary-ink: #4b1c71;
   --color-accent-ink: #8e3fc7;
   --color-on-primary: #ffffff;
+  --color-on-primary-2: #d4c9dd;
+  --color-primary-hover: #411861;
   --color-on-secondary: #2a0f40;
   --color-on-accent: #ffffff;
   --color-surface: #fdfbff;
@@ -48,6 +50,8 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
+    scrollbar-color: rgb(var(--color-primary-rgb) / 0.35) transparent;
+    caret-color: var(--color-accent);
     /* In-page links (#reservar) glide and stop below the sticky header. */
     scroll-behavior: smooth;
     scroll-padding-top: 5.5rem;
@@ -61,7 +65,20 @@
   h1,
   h2,
   h3 {
-    @apply font-display tracking-tight text-ink;
+    @apply font-display text-ink;
+    letter-spacing: -0.012em;
+    /* Bodoni's display cut has hairlines that vanish at heading sizes on 1x screens. */
+    font-optical-sizing: none;
+    font-variation-settings: 'opsz' 18;
+  }
+  h1 {
+    font-optical-sizing: auto;
+    font-variation-settings: normal;
+  }
+
+  a {
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
   }
 
   ::selection {
@@ -70,7 +87,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid rgb(var(--color-accent-rgb) / 0.55);
+    outline: 3px solid var(--color-accent-ink);
     outline-offset: 2px;
     border-radius: 0.5rem;
   }
@@ -291,20 +308,14 @@
     box-shadow: 0 1px 0 rgb(255 255 255 / 0.15) inset;
   }
 
-  /* One colored word inside a heading: italic, brand gradient. */
+  /* One coloured word inside a heading: italic, solid accent. */
   .accent-word {
     @apply italic;
     padding-right: 0.08em;
     color: var(--color-accent-ink);
-    background-image: linear-gradient(100deg, var(--color-primary), var(--color-accent));
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
   }
   .glass-deep .accent-word {
-    background-image: linear-gradient(100deg, var(--color-secondary), #fff);
+    color: var(--color-secondary);
   }
 
   /* Four-point sparkle. */
@@ -338,30 +349,27 @@
     background-image: linear-gradient(135deg, var(--color-primary) 10%, color-mix(in srgb, var(--color-accent) 70%, var(--color-primary)));
   }
   .btn-primary {
-    @apply bg-brand-grad text-primary-on shadow-lift hover:brightness-110;
-    isolation: isolate;
-    overflow: hidden;
-  }
-  .btn-primary::after,
-  .btn-light::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
-    transform: translateX(-120%);
-    transition: transform 700ms ease;
-    pointer-events: none;
-  }
-  .btn-primary:hover::after,
-  .btn-light:hover::after {
-    transform: translateX(120%);
+    @apply bg-primary text-primary-on hover:bg-[var(--color-primary-hover)];
+    box-shadow: 0 1px 2px rgb(var(--color-text-rgb) / 0.18), 0 8px 18px -12px rgb(var(--color-primary-rgb) / 0.7);
   }
   /* For deep surfaces: the main action in solid white, the second one outlined. */
   .btn-light {
     @apply bg-white text-primary-ink shadow-lift;
-    isolation: isolate;
-    overflow: hidden;
+  }
+  /* On a solid primary band: the action takes the band's text colour, the second one is outlined. */
+  .btn-inverse {
+    background-color: var(--color-on-primary);
+    color: var(--color-primary);
+  }
+  .btn-inverse:hover {
+    background-color: color-mix(in srgb, var(--color-on-primary) 88%, var(--color-primary));
+  }
+  .btn-outline-inverse {
+    color: var(--color-on-primary);
+    border: 1px solid color-mix(in srgb, var(--color-on-primary) 40%, transparent);
+  }
+  .btn-outline-inverse:hover {
+    background-color: color-mix(in srgb, var(--color-on-primary) 10%, transparent);
   }
   .btn-outline-light {
     @apply border border-white/35 text-white hover:bg-white/10;
@@ -379,7 +387,7 @@
     @apply bg-danger text-white hover:brightness-110;
   }
   .btn-whatsapp {
-    @apply bg-[#1A7F4B] text-white hover:brightness-110;
+    @apply bg-[#1A7F4B] text-white hover:bg-[#166B40];
   }
 
   /* ---------- Fields ---------- */
@@ -403,6 +411,44 @@
     @apply cursor-pointer appearance-none bg-no-repeat pr-10;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%236E5C84' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-position: right 0.75rem center;
+  }
+
+  /* ---------- Public pages ---------- */
+
+  /* A plain sheet for the booking flow: solid surface, hairline edge, soft offset shadow. */
+  .panel {
+    position: relative;
+    background-color: var(--color-surface);
+    border: 1px solid rgb(var(--color-text-rgb) / 0.09);
+    border-radius: var(--radius-card);
+    box-shadow:
+      0 1px 2px rgb(var(--color-text-rgb) / 0.05),
+      0 18px 40px -28px rgb(var(--color-primary-rgb) / 0.35);
+  }
+  /* Solid brand band (service menu, closing call, footer). */
+  .band {
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+  }
+  .band h2,
+  .band h3 {
+    color: var(--color-on-primary);
+  }
+  .on-band-2 {
+    color: var(--color-on-primary-2, var(--color-on-primary));
+  }
+  a.on-band-2:hover {
+    color: var(--color-on-primary);
+  }
+  .band :focus-visible {
+    outline-color: var(--color-on-primary);
+  }
+  .rule-band {
+    border-color: color-mix(in srgb, var(--color-on-primary) 18%, transparent);
+  }
+  /* The hero's one moment: the italic line is painted in like a stroke of polish. */
+  .stroke-in {
+    animation: stroke-in 1100ms cubic-bezier(0.16, 1, 0.3, 1) 150ms both;
   }
 
   /* ---------- Misc ---------- */
@@ -443,6 +489,15 @@
     opacity: 1;
     translate: 0 0;
     scale: 1;
+  }
+}
+
+@keyframes stroke-in {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
   }
 }
 

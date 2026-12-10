@@ -1,4 +1,4 @@
-// Pure helpers for the public landing (open/closed status, sample ticket art).
+// Pure helpers for the public landing (open/closed status, phone links).
 
 import { DAY_NAMES } from '@shared/constants.js';
 import { formatTime } from '@shared/format.js';
@@ -52,36 +52,4 @@ export function openStatus(settings) {
 /** Day of week (0 = domingo) of the business «today», for highlighting the schedule. */
 export function todayDow(settings) {
   return settings?.now?.date ? dayOfWeek(settings.now.date) : null;
-}
-
-/**
- * Decorative QR-like grid for the sample ticket (deterministic, so server and client match).
- * Returns the dark cells of a size×size grid as [x, y] pairs.
- */
-export function sampleQrCells(size = 21, seed = 7) {
-  let state = seed;
-  const random = () => {
-    state = (state * 1103515245 + 12345) % 2147483648;
-    return state / 2147483648;
-  };
-  const finder = (x, y) => {
-    for (const [ox, oy] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
-      const dx = x - ox;
-      const dy = y - oy;
-      if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) {
-        const ring = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
-        return ring === 3 || ring <= 1 ? 'dark' : 'light';
-      }
-      if (dx >= -1 && dx <= 7 && dy >= -1 && dy <= 7) return 'light';
-    }
-    return null;
-  };
-  const cells = [];
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      const fixed = finder(x, y);
-      if (fixed === 'dark' || (fixed === null && random() > 0.52)) cells.push([x, y]);
-    }
-  }
-  return cells;
 }

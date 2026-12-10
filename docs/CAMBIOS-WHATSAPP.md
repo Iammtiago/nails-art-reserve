@@ -365,8 +365,8 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 
 ## 7. Pendientes
 
-- **Dejar la configuración completa:** que la Action deje de fallar por falta de `CRON_SECRET` o `APP_URL`, vincular el teléfono y mandar una prueba real.
+- **Vincular el teléfono y mandar una prueba real.** Al 10 dic 2026 las variables ya están en Vercel (`EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `CRON_SECRET`) y en GitHub (`CRON_SECRET`, `APP_URL`, `EVOLUTION_URL`). La Action ya despierta a Evolution (HTTP 200), pero `/api/cron/whatsapp` responde 503: Evolution está `connecting` o la app no lo alcanza. Lo normal es que falte escanear el QR en **Panel → WhatsApp**; si el panel muestra un error de Evolution 401/403, la `EVOLUTION_API_KEY` de Vercel no coincide con la `AUTHENTICATION_API_KEY` de Render.
 - **Pinger externo** cada 5 minutos para que Evolution no se duerma. Es lo que recomienda la guía.
-- **Fijar la versión de Evolution.** El blueprint usa la etiqueta `latest`, así que una actualización de la imagen puede cambiar el comportamiento sin aviso.
+- **Versión de Evolution fija.** El blueprint usa `v2.3.8` (la que era `latest` el 10 dic 2026). Si el servicio de Render se creó a mano, cambia allí la imagen a la misma etiqueta. Súbela a propósito, después de probar la nueva.
 - **Cuidar el número.** Evolution usa WhatsApp Web por detrás y no es la API oficial de Meta. Conviene usar WhatsApp Business y no mandar mensajes masivos.
 - **Vigilar la Action** por si GitHub la apaga tras 60 días sin actividad en el repo.

@@ -80,7 +80,8 @@ no sirve para eso. Una opción gratuita:
 1. **Base de datos (Neon, gratis):** crea un proyecto en neon.tech y copia la cadena de conexión
    (`postgresql://…?sslmode=require`).
 2. **Servidor (Render, gratis):** New → Web Service → «Deploy an existing image» →
-   `evoapicloud/evolution-api:latest`, plan Free. Variables de entorno:
+   `evoapicloud/evolution-api:v2.3.8` (versión fija; `latest` puede cambiar sola en cada
+   redespliegue), plan Free. Variables de entorno:
 
    | Variable | Valor |
    |---|---|

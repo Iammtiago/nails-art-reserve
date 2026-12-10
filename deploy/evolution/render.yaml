@@ -6,7 +6,9 @@ services:
     name: evolution-nails-art
     runtime: image
     image:
-      url: docker.io/evoapicloud/evolution-api:latest
+      # Pinned on purpose: `latest` can change behaviour on any redeploy. v2.3.8 is the image
+      # `latest` pointed to on 2026-12-10. Move it only after trying the new version.
+      url: docker.io/evoapicloud/evolution-api:v2.3.8
     plan: free
     region: virginia
     envVars:

@@ -30,7 +30,9 @@ export function createApp() {
   const origins = env().corsOrigins;
   if (origins.length) app.use(cors({ origin: origins, credentials: true }));
 
-  app.use(express.json({ limit: '4mb' }));
+  // Only the settings form carries a logo (data URL, up to 2 MB); everything else is tiny.
+  app.use('/api/settings', express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '32kb' }));
   app.use(cookieParser());
   app.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');

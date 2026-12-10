@@ -8,7 +8,13 @@ export function env() {
     isTest: nodeEnv === 'test',
     mongoUri: (process.env.MONGODB_URI || '').trim(),
     sessionSecret: process.env.ADMIN_SESSION_SECRET || '',
-    appUrl: (process.env.APP_URL || '').trim().replace(/\/+$/, ''),
+    // Public links (tickets, QR) never come from the request's Host header when a trusted URL is known.
+    appUrl: (
+      process.env.APP_URL ||
+      (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '')
+    )
+      .trim()
+      .replace(/\/+$/, ''),
     corsOrigins: (process.env.CORS_ORIGINS || '')
       .split(',')
       .map((o) => o.trim())

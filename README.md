@@ -8,7 +8,7 @@ Aplicación de reservas para **Nails Art**, manicurista independiente (`@nailsar
 Stack: Next.js 16 (App Router) · React 19 · JavaScript · Tailwind CSS 3.4 · Express 5 (API REST modular) · MongoDB + Mongoose 9 · zod 4.
 Un solo proyecto en Vercel: la API Express se monta dentro de Next en `src/pages/api/[...path].js` (en un proyecto Next, Vercel no usa la carpeta raíz `api/`). La misma API corre sola en local con `npm run api`.
 
-Documentos: [brief](docs/BRIEF.md) · [plan](docs/PLAN.md) · [API](docs/API.md) · [identidad visual](docs/IDENTIDAD-VISUAL.md) · [guía de interfaz](docs/FRONTEND.md).
+Documentos: [brief](docs/BRIEF.md) · [plan](docs/PLAN.md) · [API](docs/API.md) · [identidad visual](docs/IDENTIDAD-VISUAL.md) · [guía de interfaz](docs/FRONTEND.md) · [memoria dev](docs/MEMORIA_DEV.md).
 
 ## Estructura
 
@@ -89,7 +89,7 @@ npm run dev
 | `ADMIN_SESSION_SECRET` | Opcional | Secreto de 32+ caracteres para firmar la sesión. Si falta, el servidor genera uno al azar y lo guarda en la base |
 | `CORS_ORIGINS`, `API_PORT` | Solo `npm run api` | Orígenes permitidos y puerto de la API suelta |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | Para WhatsApp | Servidor de Evolution API: confirmación, recordatorio y avisos por WhatsApp. Sin ellas no se envía nada. Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md) |
-| `CRON_SECRET` | Para WhatsApp | Secreto (16+ caracteres) del trabajo que GitHub Actions llama cada 10 minutos (`/api/cron/whatsapp`) |
+| `CRON_SECRET` | Para WhatsApp | Secreto (16+ caracteres) del trabajo que cron-job.org llama cada 10 minutos (`/api/cron/whatsapp`) |
 | `GEMINI_API_KEY` | Para «Análisis con IA» | Clave gratuita de Google AI Studio. Sin ella las estadísticas funcionan y el panel de IA explica cómo activarlo. Solo se envían cifras agregadas, nunca datos de clientas |
 | `GEMINI_MODEL` | Opcional | Otro modelo de Gemini. Por defecto `gemini-3.5-flash-lite` (Flash con plan gratuito) |
 
@@ -212,5 +212,5 @@ Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa
 - La cámara del escáner necesita `https` (en local funciona en `localhost`).
 - «Guardar en galería»: en iPhone y Android abre el menú de compartir (desde ahí, «Guardar imagen»); en escritorio descarga el PNG.
 - No hay recuperación de contraseña del panel.
-- Los recordatorios por WhatsApp dependen de un servidor de Evolution API aparte y de GitHub Actions (cada 10 min, puede retrasarse unos minutos). Si ese trabajo no corre, los mensajes esperan en la bandeja hasta que alguien toque «Enviar todos» en el panel. Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md) y [docs/CAMBIOS-WHATSAPP.md](docs/CAMBIOS-WHATSAPP.md).
+- Los recordatorios por WhatsApp dependen de un servidor de Evolution API aparte y de un trabajo en cron-job.org (cada 10 min). Si ese trabajo no corre, los mensajes esperan en la bandeja hasta que alguien toque «Enviar todos» en el panel. Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md) y [docs/CAMBIOS-WHATSAPP.md](docs/CAMBIOS-WHATSAPP.md).
 - El cuerpo de las peticiones en Vercel está limitado a 4,5 MB; el logo se reduce a 512 px en el navegador antes de subirlo.

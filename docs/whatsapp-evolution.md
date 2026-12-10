@@ -17,7 +17,7 @@ se manda una prueba y se vincula el teléfono con un QR.
 ```
 Reserva / cambio ──► API (Vercel) ──► Evolution API ──► WhatsApp de la clienta
                          ▲
-GitHub Actions ──────────┘  cada 10 min: GET /api/cron/whatsapp (recordatorios + reintentos)
+cron-job.org ────────────┘  cada 10 min: GET /api/cron/whatsapp (recordatorios + reintentos)
 ```
 
 - Cada mensaje se guarda primero en la colección `notifications` (bandeja de salida) con una
@@ -59,16 +59,23 @@ En **Vercel** (proyecto `nails-art` → Settings → Environment Variables, ento
 | `EVOLUTION_INSTANCE` | `nails-art` (opcional; es el valor por defecto) |
 | `CRON_SECRET` | Secreto largo (16+ caracteres) para el trabajo programado |
 
-En **GitHub** (repo → Settings → Secrets and variables → Actions):
+## El trabajo programado (cron-job.org)
 
-| Tipo | Nombre | Valor |
-|---|---|---|
-| Secret | `CRON_SECRET` | El mismo de Vercel |
-| Variable | `APP_URL` | `https://nails-art-sc.vercel.app` |
-| Secret | `EVOLUTION_URL` | Opcional: la URL de Evolution (`https://<nombre>.onrender.com`). El trabajo la despierta antes de llamar a la app. Va como secreto (no como variable) para que no salga en el registro público |
+El plan gratis de Vercel solo permite crons diarios (y un cron más seguido hace fallar el
+despliegue), así que un servicio de cron externo y gratuito llama a la app. En
+[cron-job.org](https://cron-job.org) (cuenta gratis) se crean **dos trabajos**:
 
-El trabajo nunca escribe en el registro de GitHub lo que responde la app (el repo es público):
-solo el código HTTP.
+| Trabajo | URL | Cada | Ajustes |
+|---|---|---|---|
+| WhatsApp Nails Art | `https://nails-art-sc.vercel.app/api/cron/whatsapp` | 10 min | Método `GET`. En «Advanced» → «Headers»: `Authorization` = `Bearer <CRON_SECRET>` (el mismo valor de Vercel). Timeout de 30 s |
+| Despertar Evolution | `https://<nombre>.onrender.com/` | 5 min | Método `GET`, sin cabeceras (la raíz de Evolution no pide clave) |
+
+- El primero manda recordatorios y reintentos. Solo cuenta como éxito un `200`; activa en
+  cron-job.org el aviso por correo cuando falle varias veces seguidas.
+- El segundo mantiene despierto a Evolution en Render, así que el primero lo encuentra listo.
+- Correr de más no duplica mensajes: cada mensaje se guarda una sola vez y uno que quizás ya
+  llegó nunca se reenvía solo.
+- El secreto queda solo en la cuenta de cron-job.org y en Vercel, nunca en el repo.
 
 Después de cambiar variables en Vercel hay que volver a desplegar (`vercel --prod` o un push a `main`).
 
@@ -80,7 +87,8 @@ no sirve para eso. Una opción gratuita:
 1. **Base de datos (Neon, gratis):** crea un proyecto en neon.tech y copia la cadena de conexión
    (`postgresql://…?sslmode=require`).
 2. **Servidor (Render, gratis):** New → Web Service → «Deploy an existing image» →
-   `evoapicloud/evolution-api:latest`, plan Free. Variables de entorno:
+   `evoapicloud/evolution-api:v2.3.8` (versión fija; `latest` puede cambiar sola en cada
+   redespliegue), plan Free. Variables de entorno:
 
    | Variable | Valor |
    |---|---|
@@ -109,18 +117,14 @@ no sirve para eso. Una opción gratuita:
 ### Que Render no se duerma
 
 El plan gratis de Render duerme el servidor tras 15 min sin visitas, y despertarlo tarda hasta
-un minuto. El trabajo de GitHub **no basta para mantenerlo despierto**: GitHub retrasa o se
-salta ejecuciones programadas (a veces 15-60 min), y la app en Vercel solo puede esperar
-unos segundos. Con Evolution dormido los mensajes esperan en la bandeja y un recordatorio puede
-quedarse sin salir.
+un minuto. La app en Vercel solo puede esperar unos segundos: con Evolution dormido los mensajes
+esperan en la bandeja y un recordatorio puede quedarse sin salir.
 
-- **Lo confiable:** un pinger externo gratuito, por ejemplo [cron-job.org](https://cron-job.org)
-  o [UptimeRobot](https://uptimerobot.com), que cada **5 minutos** haga `GET` a la raíz de
-  Evolution (`https://<nombre>.onrender.com/`, no necesita clave). Un servicio 24/7 cabe en las
-  750 h gratis al mes de Render.
-- **Además:** con el secreto `EVOLUTION_URL` en GitHub, cada ejecución despierta Evolution
-  (espera hasta 90 s) antes de llamar a la app. Si aun así Evolution no responde, la app
-  contesta `503` y el trabajo lo reintenta dos veces, 20 s después.
+- Por eso existe el trabajo «Despertar Evolution» de cron-job.org (sección anterior): cada
+  **5 minutos** hace `GET` a la raíz de Evolution. Un servicio 24/7 cabe en las 750 h gratis al
+  mes de Render.
+- Si aun así Evolution no responde, la app contesta `503` y los mensajes esperan al siguiente
+  intento, 10 minutos después.
 
 La sesión de WhatsApp queda guardada en la base de Neon; si algún día se cae, el panel muestra
 «Desconectado» y basta con volver a escanear el QR.
@@ -140,5 +144,5 @@ vinculando): los mensajes esperan al siguiente intento.
 
 - Usa un número de WhatsApp del salón (idealmente WhatsApp Business). Evolution usa WhatsApp
   Web por detrás: no es la API oficial de Meta, así que conviene no mandar mensajes masivos.
-- GitHub desactiva los trabajos programados de repos públicos tras 60 días sin actividad en el
-  repo; si pasa, se reactivan en la pestaña Actions con un clic.
+- cron-job.org puede desactivar un trabajo que falla muchas veces seguidas; si pasa, se
+  reactiva desde su panel cuando el problema esté resuelto.

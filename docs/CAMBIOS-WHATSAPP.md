@@ -31,6 +31,7 @@ Convenciones:
 
 - PR #14 (`e24e01f`, 8 dic 2026): la función completa.
 - PR #15 (`c4cc5f3`, 9 dic 2026): los arreglos de una revisión adversarial.
+- Rama `chore/cron-externo-whatsapp` (10 dic 2026): el trabajo programado pasa de GitHub Actions a cron-job.org (sección 4.12).
 
 Con PR #15 pasaron las 120 pruebas automáticas y el build.
 
@@ -48,7 +49,7 @@ Sin las variables de Evolution API la app no envía nada y sigue funcionando igu
 Reserva / cambio ──► API en Vercel (iad1) ──► Evolution API en Render (Virginia) ──► WhatsApp de la clienta
                           ▲                          │
                           │                          └── sesión de WhatsApp guardada en Postgres (Neon)
-GitHub Actions ───────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
+cron-job.org ─────────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
 ```
 
 | Pieza | Qué hace | Dónde se ve en el repo |
@@ -56,13 +57,9 @@ GitHub Actions ───────────┘  cada 10 min: GET /api/cron/
 | **App en Vercel** | Guarda cada mensaje, lo arma y se lo pide a Evolution. Región `iad1`, funciones de 15 s como máximo | `vercel.json` |
 | **Evolution API** | Servidor Docker aparte que mantiene abierta la sesión de WhatsApp Web del negocio. Imagen `evoapicloud/evolution-api`, plan gratis de Render, región `virginia` | `deploy/evolution/render.yaml` |
 | **Postgres en Neon** | Base de datos de Evolution: guarda la sesión para no escanear el QR otra vez tras un reinicio. Conviene crearla en la región US East, cerca de Render (Virginia) y Vercel (`iad1`). La región se elige en el panel de Neon y no queda en el repo | variable `DATABASE_CONNECTION_URI` de Render |
-| **GitHub Actions** | Llama a la app cada 10 minutos para mandar recordatorios y reintentos. Antes despierta a Evolution si tiene el secreto `EVOLUTION_URL` | `.github/workflows/whatsapp-cron.yml` |
+| **cron-job.org** | Dos trabajos gratis: uno llama a la app cada 10 minutos para mandar recordatorios y reintentos, y otro visita la raíz de Evolution cada 5 minutos para que no se duerma | Fuera del repo; se configura como dice [`docs/whatsapp-evolution.md`](whatsapp-evolution.md#el-trabajo-programado-cron-joborg) |
 
-**¿Por qué GitHub Actions y no un cron de Vercel?** El plan gratis de Vercel solo permite crons diarios. GitHub Actions es gratis en repos públicos.
-
-El trabajo corre en los minutos 3, 13, 23… de cada hora (`'3-59/10 * * * *'`), no en el minuto 0. En el minuto 0 GitHub retrasa o salta más ejecuciones.
-
-El repo es público, así que el registro de la Action también lo es. Por eso la Action solo imprime el código HTTP, nunca la respuesta de la app ni la dirección de Evolution.
+**¿Por qué cron-job.org y no un cron de Vercel?** El plan gratis de Vercel solo permite crons diarios, y uno más seguido hace fallar el despliegue. Hasta el 10 dic 2026 lo hacía GitHub Actions (sección 4.12).
 
 ### 2.2 La bandeja de salida (`Notification`)
 
@@ -273,6 +270,18 @@ Aquí van agrupados por tipo de problema.
 - Un paso nuevo de la Action despierta a Evolution antes de llamar a la app. Usa el secreto `EVOLUTION_URL` y espera hasta 90 s por intento.
 - Al reservar, cancelar o reagendar, la app mira la conexión 1,5 s como mucho. Si WhatsApp no está listo, el mensaje queda en la bandeja y la clienta no espera.
 
+### 4.12 De GitHub Actions a cron-job.org (10 dic 2026)
+
+**Qué pasaba.** GitHub retrasa o se salta las ejecuciones programadas (a veces 15 a 60 minutos), así que un recordatorio podía salir tarde o no salir. Además apaga los trabajos programados de repos públicos tras 60 días sin actividad.
+
+**Cómo se cambió.**
+
+- Se borró `.github/workflows/whatsapp-cron.yml`.
+- Dos trabajos en cron-job.org: `GET /api/cron/whatsapp` cada 10 minutos con `Authorization: Bearer CRON_SECRET`, y `GET` a la raíz de Evolution cada 5 minutos.
+- La ruta de la app no cambió: ya aceptaba la cabecera `Authorization` y es segura de llamar repetida.
+- El despertar de 90 s y los 2 reintentos de la Action ya no hacen falta: el trabajo de 5 minutos deja a Evolution despierto, y si un 503 se escapa los mensajes salen en la corrida siguiente.
+- Los secretos `CRON_SECRET` y `EVOLUTION_URL` y la variable `APP_URL` de GitHub ya no se usan y se pueden borrar.
+
 ---
 
 ## 5. Recordatorio de la noche anterior, textos propios, ticket QR y «Enviar todos»
@@ -291,7 +300,7 @@ Rama `feat/whatsapp-plantillas-y-envio` · 10 dic 2026
 
 Sí, pero solo si algo llama a `GET /api/cron/whatsapp` cada pocos minutos. La confirmación y los avisos intentan salir en el momento de la reserva; si Evolution no responde, quedan en la bandeja. El recordatorio **nunca** sale en el momento: siempre lo encola y lo envía el trabajo programado.
 
-Hoy ese trabajo lo debería llamar GitHub Actions, que casi no corre. El PR #21 (`chore/cron-externo-whatsapp`) lo pasa a cron-job.org, que sí es puntual. Mientras no esté, «Enviar todos» es la salida manual.
+Desde el 10 dic 2026 ese trabajo lo llama cron-job.org cada 10 minutos (sección 4.12). Antes lo hacía GitHub Actions, que casi no corría. Si el trabajo se cae, «Enviar todos» es la salida manual.
 
 ### 5.2 Cuándo sale el recordatorio
 
@@ -370,13 +379,12 @@ El detalle de cada paso está en [`docs/whatsapp-evolution.md`](whatsapp-evoluti
 
    Después de cambiarlas, vuelve a desplegar.
 
-4. **GitHub** (repo → Settings → Secrets and variables → Actions):
+4. **cron-job.org** (cuenta gratis), dos trabajos:
 
-   | Tipo | Nombre | Nota |
+   | Trabajo | Cada | Nota |
    |---|---|---|
-   | Secret | `CRON_SECRET` | El mismo valor que en Vercel |
-   | Variable | `APP_URL` | `https://nails-art-sc.vercel.app` |
-   | Secret | `EVOLUTION_URL` | Opcional: la URL de Evolution, para despertarla. Va como secreto porque las variables salen sin ocultar en el registro público |
+   | `GET https://nails-art-sc.vercel.app/api/cron/whatsapp` | 10 min | Cabecera `Authorization: Bearer <CRON_SECRET>`, el mismo valor que en Vercel |
+   | `GET https://<nombre>.onrender.com/` | 5 min | Sin cabeceras. Mantiene despierto a Evolution |
 
 5. **Vincular y probar.** En el panel, vincula el WhatsApp del negocio y manda una prueba (sección 7.1).
 
@@ -410,9 +418,8 @@ Si el QR vence sin escanearse, toca **Generar otro código**.
 ### 7.3 Si Render se duerme
 
 - El plan gratis duerme Evolution tras 15 minutos sin visitas.
-- Con `EVOLUTION_URL` en GitHub, cada corrida lo despierta primero.
-- Si aun así no responde, la app contesta 503, la Action reintenta y los mensajes esperan en la bandeja.
-- GitHub puede retrasar o saltar corridas. Para que nunca se duerma, [`docs/whatsapp-evolution.md`](whatsapp-evolution.md) recomienda un pinger externo gratuito que visite la raíz de Evolution cada 5 minutos.
+- El trabajo «Despertar Evolution» de cron-job.org lo visita cada 5 minutos para que no se duerma.
+- Si aun así no responde, la app contesta 503 y los mensajes esperan en la bandeja hasta la corrida siguiente.
 
 La sesión queda guardada en Neon. Si algún día se cae, el panel muestra «Desconectado» y basta con volver a escanear el QR.
 
@@ -420,13 +427,12 @@ La sesión queda guardada en Neon. Si algún día se cae, el panel muestra «Des
 
 | Síntoma | Causa | Qué hacer |
 |---|---|---|
-| La Action falla con «Falta el secreto CRON_SECRET o la variable APP_URL en GitHub.» | Faltan esos nombres en GitHub. La Action sale con error en cada corrida hasta que estén | Créalos como dice la sección 6, paso 4 |
-| La Action marca `HTTP 401` | `CRON_SECRET` no coincide entre GitHub y Vercel, o tiene menos de 16 caracteres | Pon el mismo valor en los dos lados y vuelve a desplegar Vercel |
-| La Action marca `HTTP 503` | Evolution está dormido (`unreachable`) o vinculando (`connecting`) | Revisa que Render esté arriba. Añade `EVOLUTION_URL` o el pinger externo |
+| cron-job.org marca `401` | La cabecera `Authorization` no lleva `Bearer ` más el mismo `CRON_SECRET` de Vercel, o el secreto tiene menos de 16 caracteres | Corrige la cabecera en cron-job.org o el valor en Vercel y vuelve a desplegar |
+| cron-job.org marca `503` | Evolution está dormido (`unreachable`) o vinculando (`connecting`) | Revisa que Render esté arriba y que el trabajo «Despertar Evolution» esté activo |
 | La respuesta dice `skipped: not_configured` | Faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY` en Vercel | Ponlas y vuelve a desplegar |
 | Un mensaje dice **Sin confirmar** | Evolution tardó y no sabemos si llegó | Revisa el chat con la clienta. Si no le llegó, toca **Reintentar** |
 | Un mensaje dice **Omitido** | La cita cambió, ya era tarde o lo frenó el límite contra abusos | Lee el motivo debajo del mensaje. No hace falta hacer nada |
-| La Action dejó de correr | GitHub apaga los trabajos programados de repos públicos tras 60 días sin actividad | Reactívala en la pestaña Actions |
+| El trabajo dejó de correr | cron-job.org desactiva un trabajo que falla muchas veces seguidas | Arregla la causa y reactívalo en su panel |
 
 Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolution.md`](whatsapp-evolution.md#probar-a-mano).
 
@@ -434,10 +440,9 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 
 ## 8. Pendientes
 
-- **Dejar la configuración completa:** que la Action deje de fallar por falta de `CRON_SECRET` o `APP_URL`, vincular el teléfono y mandar una prueba real.
-- **Pinger externo** cada 5 minutos para que Evolution no se duerma. Es lo que recomienda la guía.
-- **Fijar la versión de Evolution.** El blueprint usa la etiqueta `latest`, así que una actualización de la imagen puede cambiar el comportamiento sin aviso.
+- **Dejar la configuración completa:** crear los dos trabajos de cron-job.org, vincular el teléfono y mandar una prueba real. Al 10 dic 2026 las variables ya están en Vercel (`EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `CRON_SECRET`). La última Action despertó a Evolution (HTTP 200), pero `/api/cron/whatsapp` respondió 503: Evolution está `connecting` o la app no lo alcanza. Lo normal es que falte escanear el QR en **Panel → WhatsApp**; si el panel muestra un error de Evolution 401/403, la `EVOLUTION_API_KEY` de Vercel no coincide con la `AUTHENTICATION_API_KEY` de Render.
+- **Borrar lo viejo de GitHub:** los secretos `CRON_SECRET` y `EVOLUTION_URL` y la variable `APP_URL` de Actions ya no se usan.
+- **Versión de Evolution fija.** El blueprint usa `v2.3.8` (la que era `latest` el 10 dic 2026). Si el servicio de Render se creó a mano, cambia allí la imagen a la misma etiqueta. Súbela a propósito, después de probar la nueva.
 - **Cuidar el número.** Evolution usa WhatsApp Web por detrás y no es la API oficial de Meta. Conviene usar WhatsApp Business y no mandar mensajes masivos.
-- **Vigilar la Action** por si GitHub la apaga tras 60 días sin actividad en el repo.
-- **Pasar el cron a cron-job.org (PR #21).** La Action casi no corre: sin un cron puntual, los recordatorios de la noche anterior no salen solos.
+- **Vigilar cron-job.org** con su aviso por correo cuando un trabajo falle varias veces seguidas.
 - **Bot que responda (v2).** Contestar los mensajes de las clientas con respuestas personalizadas: webhook `MESSAGES_UPSERT` de Evolution, sin responder en grupos ni a la propia Karen.

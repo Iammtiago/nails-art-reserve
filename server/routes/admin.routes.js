@@ -5,12 +5,14 @@ import {
   adminAppointmentsQuerySchema,
   adminClientsQuerySchema,
   adminRescheduleSchema,
+  analyticsQuerySchema,
   blockDateSchema,
   calendarQuerySchema,
   changePasswordSchema,
   clientUpdateSchema,
   dateParamSchema,
   idParamSchema,
+  insightsRequestSchema,
   superKeySchema,
   timeBlockSchema,
 } from '../../shared/schemas.js';
@@ -33,7 +35,9 @@ import {
 function publicBaseUrl(req) {
   return env().appUrl || `${req.protocol}://${req.get('host')}`;
 }
+import { getAnalytics } from '../services/analytics.service.js';
 import { addBlockedDate, getCalendar, removeBlockedDate } from '../services/calendar.service.js';
+import { generateInsight, getSavedInsight } from '../services/insights.service.js';
 import { getClientDetail, listClients, updateClient } from '../services/client.service.js';
 import { lockSuper, purgeAppointment, purgeClient, requireSuper, superStatus, unlockSuper } from '../services/super.service.js';
 import { notifyAppointment } from '../services/notification.service.js';
@@ -115,6 +119,25 @@ adminRouter.post('/blocked-dates', validate(blockDateSchema), async (req, res) =
 
 adminRouter.delete('/blocked-dates/:date', validate(dateParamSchema, 'params'), async (req, res) => {
   res.json(await removeBlockedDate(req.valid.params.date));
+});
+
+// ---------- Análisis ----------
+
+// GET /api/admin/analytics?range=30d|90d|365d — aggregated figures only (no names or phones).
+adminRouter.get('/analytics', validate(analyticsQuerySchema, 'query'), async (req, res) => {
+  res.json(await getAnalytics(req.valid.query));
+});
+
+// GET /api/admin/analytics/insights?range= — the saved AI analysis of that period, if still fresh.
+adminRouter.get('/analytics/insights', validate(analyticsQuerySchema, 'query'), async (req, res) => {
+  res.json(await getSavedInsight(req.valid.query));
+});
+
+// POST /api/admin/analytics/insights { range, refresh? } — AI analysis by Gemini of the aggregated
+// figures. Reuses the saved one for 6 hours unless `refresh`; 10 calls to Gemini per hour per account.
+adminRouter.post('/analytics/insights', validate(insightsRequestSchema), async (req, res) => {
+  const { range, refresh } = req.valid.body;
+  res.json({ insight: await generateInsight({ range, refresh, adminId: String(req.admin.id), receivedAt: req.receivedAt }) });
 });
 
 // ---------- accounts (Cuentas) ----------

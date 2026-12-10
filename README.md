@@ -90,6 +90,8 @@ npm run dev
 | `CORS_ORIGINS`, `API_PORT` | Solo `npm run api` | Orígenes permitidos y puerto de la API suelta |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | Para WhatsApp | Servidor de Evolution API: confirmación, recordatorio y avisos por WhatsApp. Sin ellas no se envía nada. Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md) |
 | `CRON_SECRET` | Para WhatsApp | Secreto (16+ caracteres) del trabajo que GitHub Actions llama cada 10 minutos (`/api/cron/whatsapp`) |
+| `GEMINI_API_KEY` | Para «Análisis con IA» | Clave gratuita de Google AI Studio. Sin ella las estadísticas funcionan y el panel de IA explica cómo activarlo. Solo se envían cifras agregadas, nunca datos de clientas |
+| `GEMINI_MODEL` | Opcional | Otro modelo de Gemini. Por defecto `gemini-3.5-flash-lite` (Flash con plan gratuito) |
 
 ## Reglas importantes
 

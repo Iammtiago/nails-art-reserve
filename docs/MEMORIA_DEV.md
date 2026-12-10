@@ -4,7 +4,7 @@ Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserv
 
 - Última actualización: 2026-12-10
 - Código de referencia: `main` @ `c4cc5f3` (PR #15, 2026-12-09) · 120 pruebas en verde según el PR #15 · antes: `de84743` (PR #12)
-- Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
+- Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
 ## 0. Cómo se actualiza
 
@@ -56,6 +56,7 @@ Riesgo conocido y aceptado: la clave del superadmin vive en el código del repo.
 | | `settings.service.js` | ajustes (documento único), migraciones de una vez, `businessNow` |
 | | `auth`, `account`, `super`, `rate-limit` `.service.js` | sesión, cuentas, superadmin oculto, límites de intentos |
 | Datos | `server/models/*` | `Appointment`, `Client`, `Settings`, `AdminUser`, `AppSecret`, `RateLimit`, `PurgeLog` |
+| WhatsApp | `server/services/notification.service.js`, `server/lib/evolution.js`, `server/routes/jobs.routes.js`, `shared/whatsapp-messages.js` | bandeja de salida, envío, cron, textos (§9 bis) |
 | Pruebas | `server/test/api.test.js`, `scale.test.js`, `shared/test/shared.test.js` | ver §10 |
 
 ## 3. Datos y garantías
@@ -144,6 +145,58 @@ Con `autoIndex: false`, los índices se aseguran al conectar (`ensureIndexes()` 
 - **Migraciones de una sola vez** (`MIGRATIONS` en `settings.service.js`): cada una tiene `id`, el update filtra `appliedMigrations: {$ne: id}` y añade el id con `$addToSet`, así corre una vez aunque lleguen peticiones simultáneas y respeta lo que el admin elija después. La primera: `2026-11-19-starts-every-30` movió los días con paso mayor a 30 a 30. Cuando cambie un valor por defecto y ya hay datos en producción, se hace así, no a mano en la base.
 - Los días bloqueados de hace más de 60 días se limpian al bloquear uno nuevo.
 
+## 9 bis. WhatsApp automático con Evolution API
+
+Detalle completo: `docs/CAMBIOS-WHATSAPP.md` (qué y por qué) y `docs/whatsapp-evolution.md` (montar el servidor). Aquí va lo que hay que saber para tocarlo, diagnosticarlo o portarlo.
+
+**Flujo.**
+
+```
+Reserva / cambio ──► API en Vercel ──► Evolution API en Render ──► WhatsApp de la clienta
+                         ▲                     └── sesión de WhatsApp guardada en Postgres (Neon)
+GitHub Actions ──────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
+```
+
+1. Reservar, reagendar o cancelar guarda primero el mensaje en `notifications` con clave única y luego mira la conexión 1,5 s como mucho. Si está `open`, lo envía ya; si no, queda pendiente. La reserva nunca falla por WhatsApp.
+2. El cron (GitHub Actions, minutos 3, 13, 23…) primero despierta a Evolution con `GET /` al secreto `EVOLUTION_URL`, después llama a la app. La app encola recordatorios y manda lo pendiente antes de 13 s desde que llegó la petición.
+3. Antes de cada envío se relee la cita y se rearma el texto; si la cita cambió o ya empezó, el mensaje se omite.
+
+**Variables (solo nombres, nunca valores).**
+
+| Dónde | Nombres |
+|---|---|
+| Vercel (Production) | `EVOLUTION_API_URL` (sin barra final), `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` (opcional, `nails-art`), `CRON_SECRET` (16+ caracteres) |
+| GitHub Actions | secreto `CRON_SECRET` (el mismo de Vercel), variable `APP_URL`, secreto `EVOLUTION_URL` (opcional, para despertarlo) |
+| Render | `AUTHENTICATION_API_KEY` (**debe ser igual** a `EVOLUTION_API_KEY` de Vercel), `SERVER_URL`, `DATABASE_CONNECTION_URI` (Neon) y las fijas del blueprint |
+
+Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue igual. Tras cambiar variables en Vercel hay que redesplegar.
+
+**Qué responde `/api/cron/whatsapp` y qué significa.**
+
+| Respuesta | Estado de Evolution | Qué hacer |
+|---|---|---|
+| 401 | — | `CRON_SECRET` distinto entre GitHub y Vercel, o corto |
+| 200 `skipped: not_configured` | — | Faltan las variables de Evolution en Vercel o falta redesplegar |
+| 200 `skipped: disabled` | — | El interruptor general del panel está apagado |
+| **503** | `connecting` o `unreachable` | Nadie escaneó el QR (instancia esperando vínculo), Render dormido, URL mala **o clave distinta** (ver abajo). La Action reintenta 2 veces con 20 s y queda en rojo |
+| 200 con `connection: close` o `missing` | Desvinculado o instancia sin crear | **No envía nada y la Action sale en verde.** Hay que vincular en el panel |
+| 200 con `connection: open` | Vinculado | Envía; `sent`, `failed`, `skipped` dicen cuánto |
+
+**Clave distinta (401 de Evolution).** Si `EVOLUTION_API_KEY` de Vercel no coincide con `AUTHENTICATION_API_KEY` de Render, Evolution responde 401. El cron lo cuenta como `unreachable` y responde 503, así que desde la Action se ve igual que «dormido». El panel sí lo distingue: Panel → WhatsApp muestra el error «Evolution API 401…». Arreglo: copiar la clave de Render a Vercel y redesplegar.
+
+**Vincular el WhatsApp (QR).**
+
+1. Panel → WhatsApp → «Conectar WhatsApp». La primera vez crea la instancia (`/instance/create`, `WHATSAPP-BAILEYS`); después pide un QR nuevo (`/instance/connect`).
+2. En el teléfono del negocio: WhatsApp → Dispositivos vinculados → Vincular un dispositivo → escanear. El QR se renueva cada 40 s; sin cámara, «Vincular con el número de teléfono» y el código del panel.
+3. Cuando diga «¡Listo! WhatsApp quedó conectado», mandar una prueba desde «Enviar una prueba».
+4. Cambiar de teléfono: «Desconectar» y volver a vincular. Lo pendiente espera en la bandeja y sale al reconectar si aún sirve (recordatorio hasta 10 min antes; avisos hasta 6 h y nunca después de empezar la cita).
+
+**Versión de Evolution.** Fija en `evoapicloud/evolution-api:v2.3.8` (la que era `latest` el 2026-12-10, mismo digest). Nunca `latest`: cambia sola en cada redespliegue de Render. Subirla a propósito y probando antes. Si el servicio se creó a mano en Render (no por blueprint), la etiqueta se cambia allí.
+
+**Estado al 2026-12-10.** Código en `main` (PR #14 y #15). Variables puestas en Vercel y en GitHub; el deploy de producción es posterior a ellas. La Action del 10 dic despertó a Evolution (HTTP 200) y la app respondió 503: falta vincular el teléfono o la clave no coincide. Pendiente: vincular, prueba real y un pinger externo cada 5 min para que Render no se duerma.
+
+**Para portarlo a otro sistema de citas.** Ver §11 puntos 18–21. Cambiar `EVOLUTION_INSTANCE` por sistema (una instancia y un número por negocio), los textos de `shared/whatsapp-messages.js` y la zona horaria. Evolution usa WhatsApp Web, no la API oficial de Meta: usar WhatsApp Business y nunca envíos masivos.
+
 ## 10. Pruebas: qué protege cada una
 
 `npm test` (concurrencia 1, MongoDB en memoria). Los nombres son los de los `it(...)`.
@@ -212,8 +265,16 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **Un nombre como «evil.com»** se vuelve enlace en WhatsApp: el saludo usa solo letras del primer nombre (`c4cc5f3`).
 - **Render gratis se duerme** y tarda hasta un minuto en despertar; Vercel solo espera segundos: el cron responde 503 y la Action despierta a Evolution antes.
 - **Imagen `latest` en Render** puede cambiar el comportamiento en cualquier redespliegue: versión fija (`v2.3.8` desde 2026-12-10).
+- **Una clave distinta entre Vercel y Render se ve como «dormido»** en la Action (503): el error real solo aparece en Panel → WhatsApp («Evolution API 401…»).
+- **WhatsApp desvinculado (`close`) deja la Action en verde** sin enviar nada: el verde de la Action no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-10 · Evolution con versión fija y diagnóstico del 503 (rama `claude/evolution-version-fija`)
+- Qué cambió: el blueprint de Render usa `evoapicloud/evolution-api:v2.3.8` en vez de `latest`; los pendientes de los docs dicen dónde está la configuración. Sin cambio de lógica en la app.
+- Por qué: `latest` puede cambiar el comportamiento sin aviso; y la Action del 10 dic respondió 503 aunque las variables ya estaban, por falta de vínculo o clave distinta.
+- Regla para otros sistemas: §9 bis (versión fija, tabla del cron, cómo vincular).
+- Archivos: `deploy/evolution/render.yaml`, `docs/whatsapp-evolution.md`, `docs/CAMBIOS-WHATSAPP.md`.
 
 ### 2026-12-08/09 · WhatsApp automático con Evolution API y su endurecimiento (`e24e01f`, PR #14 · `c4cc5f3`, PR #15)
 - Qué cambió: la app le escribe sola a la clienta desde el WhatsApp del negocio: confirmación, recordatorio (1 h por defecto, de 30 min a 3 h), aviso de reagendada (hora vieja tachada) y de cancelada. Panel → WhatsApp: QR para vincular, interruptores, prueba, vista previa e historial con «Reintentar». La clienta puede mover su cita ella misma hasta 3 veces.

@@ -3,16 +3,43 @@
 // WhatsApp formatting: *bold*, _italic_, ~strike~.
 
 import { formatDateLong, formatDuration, formatTime } from './format.js';
+import { toMinutes } from './time.js';
 
-export const REMINDER_MINUTES_OPTIONS = Object.freeze([30, 60, 90, 120, 180]);
+// When the reminder goes out:
+// - 'eveningBefore': the evening before the appointment at `reminderTime` (Tiago, 2026-12-10:
+//   «el día anterior en la noche, 7 de la noche»). If that moment was already past when she booked,
+//   it goes EVENING_FALLBACK_MINUTES before instead, never earlier than FALLBACK_EARLIEST.
+// - 'before': `reminderMinutes` before the start.
+export const REMINDER_MODES = Object.freeze(['eveningBefore', 'before']);
+export const REMINDER_MINUTES_OPTIONS = Object.freeze([30, 60, 90, 120, 180, 360, 720, 1440]);
+export const REMINDER_TIME_OPTIONS = Object.freeze(['16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00']);
+export const EVENING_FALLBACK_MINUTES = 120;
+export const FALLBACK_EARLIEST = '07:00';
+
+// Messages whose text Karen can rewrite from the panel. An empty template means the original text.
+export const TEMPLATE_KINDS = Object.freeze(['confirmation', 'reminder', 'rescheduled', 'cancelled']);
+// WhatsApp cuts image captions near 1024 characters; a template always fits under the ticket image.
+export const TEMPLATE_MAX_CHARS = 1000;
 
 export const DEFAULT_NOTIFICATIONS = Object.freeze({
   whatsappEnabled: true,
   confirmations: true,
   reminders: true,
   changes: true,
+  reminderMode: 'eveningBefore',
+  reminderTime: '19:00',
   reminderMinutes: 60,
+  // The confirmation and the reschedule notice carry the QR ticket as an image (Tiago, 2026-12-10).
+  ticketImage: true,
+  templates: Object.freeze({ confirmation: '', reminder: '', rescheduled: '', cancelled: '' }),
 });
+
+/** Stored preferences with every default filled in (older documents miss the newer fields). */
+export function withDefaultPrefs(stored) {
+  const prefs = { ...DEFAULT_NOTIFICATIONS, ...(stored || {}) };
+  prefs.templates = { ...DEFAULT_NOTIFICATIONS.templates, ...(stored?.templates || {}) };
+  return prefs;
+}
 
 // A reminder is not sent with less than this left: it would arrive too late to help.
 export const REMINDER_MIN_MINUTES_LEFT = 10;
@@ -20,25 +47,58 @@ export const REMINDER_MIN_MINUTES_LEFT = 10;
 export const REMINDER_NOTICE_MARGIN = 30;
 
 /**
- * Will this appointment get its reminder? One rule for the scheduled job (which queues it) and
- * for the confirmation and reschedule texts (which promise it).
+ * How many minutes before the start this appointment's reminder is due, or null when it gets
+ * none. One rule for the scheduled job (which queues it) and for the confirmation and reschedule
+ * texts (which promise it).
  * @param {object} p
  * @param {number} p.minutesLeft minutes from now to the start
  * @param {number} [p.minutesSinceBooked] minutes since she booked (or last moved) it
- * @param {{reminders:boolean, reminderMinutes:number}} p.prefs
+ * @param {string} [p.timeSlot] start time 'HH:mm' (needed for the evening mode)
+ * @param {{reminders:boolean, reminderMode?:string, reminderTime?:string, reminderMinutes:number}} p.prefs
+ * @returns {number|null}
  */
-export function willGetReminder({ minutesLeft, minutesSinceBooked = 0, prefs }) {
-  if (!prefs?.reminders || minutesLeft < REMINDER_MIN_MINUTES_LEFT) return false;
-  // Notice she had: from booking (or the last move) to the start.
+export function reminderLead({ minutesLeft, minutesSinceBooked = 0, timeSlot, prefs }) {
+  if (!prefs?.reminders || minutesLeft < REMINDER_MIN_MINUTES_LEFT) return null;
+  // Notice she had: from booking (or the last move) to the start. It does not change as time passes.
   const notice = minutesLeft + Math.max(0, minutesSinceBooked);
-  return notice >= prefs.reminderMinutes + REMINDER_NOTICE_MARGIN;
+  const fits = (lead) => notice >= lead + REMINDER_NOTICE_MARGIN;
+  if (prefs.reminderMode !== 'eveningBefore' || !timeSlot) {
+    return fits(prefs.reminderMinutes) ? prefs.reminderMinutes : null;
+  }
+  const start = toMinutes(timeSlot);
+  // From the evening before at reminderTime to the start.
+  const evening = 1440 - toMinutes(prefs.reminderTime || DEFAULT_NOTIFICATIONS.reminderTime) + start;
+  if (fits(evening)) return evening;
+  // The evening was already past (or too close) when she booked: a reminder a little before, but
+  // never in the small hours.
+  const fallback = EVENING_FALLBACK_MINUTES;
+  if (start - fallback < toMinutes(FALLBACK_EARLIEST)) return null;
+  return fits(fallback) ? fallback : null;
 }
 
-/** Without timing (panel previews) the switch decides; with it, only a reminder that will really go out. */
-function promisesReminder(prefs, minutesLeft, minutesSinceBooked) {
-  if (minutesLeft === undefined || minutesLeft === null) return Boolean(prefs.reminders);
+/** Will this appointment get its reminder? (see reminderLead) */
+export function willGetReminder(p) {
+  return reminderLead(p) !== null;
+}
+
+/** «la noche anterior» / «1 hora antes»: when the reminder goes out, for the texts and the panel. */
+export function reminderWhen(prefs, lead) {
+  if (prefs?.reminderMode === 'eveningBefore' && (lead === null || lead === undefined || lead > EVENING_FALLBACK_MINUTES)) {
+    return 'la noche anterior';
+  }
+  return `${humanizeMinutes(lead ?? prefs?.reminderMinutes ?? DEFAULT_NOTIFICATIONS.reminderMinutes)} antes`;
+}
+
+/**
+ * When the text may promise a reminder, the words for it («la noche anterior»), else ''.
+ * Without timing (panel previews) the switch decides; with it, only a reminder that will really go out.
+ */
+function promisedReminder(prefs, minutesLeft, minutesSinceBooked, timeSlot) {
+  if (!prefs?.reminders) return '';
+  if (minutesLeft === undefined || minutesLeft === null) return reminderWhen(prefs, null);
+  const lead = reminderLead({ minutesLeft, minutesSinceBooked, timeSlot, prefs });
   // Sent late (e.g. after an outage): the moment of the reminder may already be past.
-  return minutesLeft > prefs.reminderMinutes && willGetReminder({ minutesLeft, minutesSinceBooked, prefs });
+  return lead !== null && minutesLeft > lead ? reminderWhen(prefs, lead) : '';
 }
 
 function firstName(clientName) {
@@ -107,12 +167,14 @@ export function confirmationMessage({ businessName, appointment: a, appUrl = '',
       `💖 ${a.serviceName} (${formatDuration(a.durationMinutes)})`,
       `🎟️ Código: *${a.bookingCode}*`,
     ].join('\n'),
-    promisesReminder(prefs, minutesLeft, minutesSinceBooked)
-      ? `🔔 Te escribo ${humanizeMinutes(prefs.reminderMinutes)} antes para recordártela.`
-      : '',
+    reminderSentence(promisedReminder(prefs, minutesLeft, minutesSinceBooked, a.timeSlot)),
     manageLine(appUrl),
     `¡Nos vemos pronto! 🌸\n_${businessName}_`,
   ]);
+}
+
+function reminderSentence(when) {
+  return when ? `🔔 Te escribo ${when} para recordártela.` : '';
 }
 
 /**
@@ -124,8 +186,10 @@ export function confirmationMessage({ businessName, appointment: a, appUrl = '',
 export function reminderMessage({ businessName, appointment: a, today, minutesLeft }) {
   const when = a.date === today ? 'Hoy' : 'Mañana';
   const left = humanizeMinutes(Math.max(5, Math.round(minutesLeft / 5) * 5));
+  // The evening before, «tu cita es en 23 horas y 30 minutos» reads badly: name the day instead.
+  const opening = minutesLeft > 180 ? `Te recordamos tu cita de *${lower(when)}*.` : `Tu cita es en *${left}*.`;
   return compose([
-    `⏰ ${hello(a.clientName)} Tu cita es en *${left}*.`,
+    `⏰ ${hello(a.clientName)} ${opening}`,
     `${when} a las *${formatTime(a.timeSlot)}* te esperamos en *${businessName}* para tu *${a.serviceName}* 💅`,
     `✨ Llega unos minutitos antes para empezar a tiempo y disfrutar tu momento.`,
     `🎟️ Tu código: *${a.bookingCode}*`,
@@ -154,7 +218,10 @@ export function rescheduledMessage({ businessName, appointment: a, appUrl = '', 
     ]
       .filter(Boolean)
       .join('\n'),
-    promisesReminder(prefs, minutesLeft, minutesSinceBooked) ? `🔔 Te recuerdo ${humanizeMinutes(prefs.reminderMinutes)} antes.` : '',
+    (() => {
+      const when = promisedReminder(prefs, minutesLeft, minutesSinceBooked, a.timeSlot);
+      return when ? `🔔 Te recuerdo ${when}.` : '';
+    })(),
     byClient ? manageLine(appUrl) : 'Si ese horario no te funciona, respóndenos por aquí y lo cuadramos. 🙏',
     `_${businessName}_`,
   ]);
@@ -177,6 +244,155 @@ export function cancelledMessage({ businessName, appointment: a, appUrl = '' }) 
     'Si quieres otra fecha, respóndenos por aquí y te buscamos un espacio.',
     bookAgainLine(appUrl),
   ]);
+}
+
+// ---------- templates Karen can edit ----------
+
+/**
+ * Fields a template may use, written {nombre}. `kinds`: where the field has a value (elsewhere it
+ * is empty and its line disappears).
+ */
+export const TEMPLATE_FIELDS = Object.freeze([
+  { key: 'nombre', label: 'Nombre', hint: 'Primer nombre de la clienta' },
+  { key: 'fecha', label: 'Fecha', hint: 'Viernes, 11 de diciembre' },
+  { key: 'hora', label: 'Hora', hint: '6:30 p. m.' },
+  { key: 'hora_fin', label: 'Hora fin', hint: 'Hora en que termina' },
+  { key: 'cuando', label: 'Hoy / mañana', hint: '«hoy», «mañana» o la fecha' },
+  { key: 'servicio', label: 'Servicio', hint: 'Nombre del servicio' },
+  { key: 'duracion', label: 'Duración', hint: '1 h 30 min' },
+  { key: 'codigo', label: 'Código', hint: 'Código del ticket' },
+  { key: 'recordatorio', label: 'Aviso del recordatorio', hint: '«🔔 Te escribo la noche anterior…» (solo si sí sale)', kinds: ['confirmation', 'rescheduled'] },
+  { key: 'antes', label: 'Horario anterior', hint: 'Fecha y hora tachadas de antes del cambio', kinds: ['rescheduled'] },
+  { key: 'falta', label: 'Tiempo que falta', hint: '«1 hora», «23 horas»…', kinds: ['reminder'] },
+  { key: 'enlace', label: 'Enlace «Mis citas»', hint: 'Para cambiar la hora o cancelar' },
+  { key: 'reservar', label: 'Enlace para reservar', hint: 'La página de reservas' },
+  { key: 'negocio', label: 'Negocio', hint: 'Nombre del negocio' },
+]);
+
+/** Starting point of each template in the editor: the original text written with fields. */
+export const DEFAULT_TEMPLATES = Object.freeze({
+  confirmation: [
+    '¡Hola, {nombre}! 💅✨',
+    '',
+    'Tu cita en *{negocio}* quedó *confirmada*. ¡Qué emoción atenderte!',
+    '',
+    '📅 *{fecha}*',
+    '⏰ *{hora}* a {hora_fin}',
+    '💖 {servicio} ({duracion})',
+    '🎟️ Código: *{codigo}*',
+    '',
+    '{recordatorio}',
+    '',
+    '¿Necesitas cambiar la hora o cancelar? Entra aquí y toca «Mis citas»:',
+    '{enlace}',
+    '',
+    '¡Nos vemos pronto! 🌸',
+    '_{negocio}_',
+  ].join('\n'),
+  reminder: [
+    '⏰ ¡Hola, {nombre}! Te recordamos tu cita de *{cuando}* a las *{hora}* en *{negocio}* para tu *{servicio}* 💅',
+    '',
+    '✨ Llega unos minutitos antes para empezar a tiempo y disfrutar tu momento.',
+    '',
+    '🎟️ Tu código: *{codigo}*',
+    '',
+    'Si te surgió algo, avísanos respondiendo este mensaje. 💜',
+    '_{negocio}_',
+  ].join('\n'),
+  rescheduled: [
+    '🔄 ¡Hola, {nombre}! Tu cita en *{negocio}* fue *reagendada*.',
+    '',
+    '{antes}',
+    'Ahora: 📅 *{fecha}* ⏰ *{hora}*',
+    '💖 {servicio}',
+    '🎟️ Tu código sigue siendo *{codigo}*: el mismo ticket te sirve.',
+    '',
+    '{recordatorio}',
+    '',
+    '¿Necesitas cambiar la hora o cancelar? Entra aquí y toca «Mis citas»:',
+    '{enlace}',
+    '',
+    '_{negocio}_',
+  ].join('\n'),
+  cancelled: [
+    '¡Hola, {nombre}! Tu cita en *{negocio}* quedó *cancelada*.',
+    '',
+    '📅 ~{fecha}, {hora}~',
+    '💖 {servicio}',
+    '',
+    'Cuando quieras, reserva de nuevo aquí:',
+    '{reservar}',
+    '',
+    '_{negocio}_',
+  ].join('\n'),
+});
+
+/** Values of the template fields for one message. */
+export function templateValues(kind, { businessName, appointment: a, appUrl = '', prefs = DEFAULT_NOTIFICATIONS, today, minutesLeft, minutesSinceBooked }) {
+  const base = appUrl ? appUrl.replace(/\/+$/, '') : '';
+  const when = !today || a.date === today ? 'hoy' : a.date > today && diffOneDay(today, a.date) ? 'mañana' : lower(formatDateLong(a.date));
+  const promised = kind === 'confirmation' || kind === 'rescheduled' ? promisedReminder(prefs, minutesLeft, minutesSinceBooked, a.timeSlot) : '';
+  return {
+    nombre: firstName(a.clientName),
+    fecha: formatDateLong(a.date),
+    hora: formatTime(a.timeSlot),
+    hora_fin: a.endTime ? formatTime(a.endTime) : '',
+    cuando: when,
+    servicio: a.serviceName || '',
+    duracion: a.durationMinutes ? formatDuration(a.durationMinutes) : '',
+    codigo: a.bookingCode || '',
+    recordatorio: reminderSentence(promised),
+    antes:
+      kind === 'rescheduled' && a.previousDate && a.previousTimeSlot
+        ? `Antes: ~${formatDateLong(a.previousDate)}, ${formatTime(a.previousTimeSlot)}~`
+        : '',
+    falta: kind === 'reminder' && Number.isFinite(minutesLeft) ? humanizeMinutes(Math.max(5, Math.round(minutesLeft / 5) * 5)) : '',
+    enlace: manageUrl(appUrl),
+    reservar: base,
+    negocio: businessName || '',
+  };
+}
+
+function diffOneDay(from, to) {
+  const ms = Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`);
+  return ms === 86_400_000;
+}
+
+/**
+ * Fills a template: {campo} takes its value in one pass (a value is never read as a field), unknown
+ * fields stay as written, and a line left empty by an empty field disappears.
+ */
+export function renderTemplate(template, values) {
+  const filled = String(template).replace(/\{([a-z_]+)\}/g, (match, key) => (Object.hasOwn(values, key) ? String(values[key] ?? '') : match));
+  return filled
+    .replace(/¡Hola, !/g, '¡Hola!')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * The text of a message: Karen's template when she wrote one, otherwise the original (which also
+ * adapts to who booked, moved or cancelled). Used by the server to send and by the panel to preview.
+ * @param {'confirmation'|'reminder'|'rescheduled'|'cancelled'} kind
+ * @param {{businessName:string, appointment:object, appUrl?:string, prefs?:object, today?:string, minutesLeft?:number, minutesSinceBooked?:number}} ctx
+ */
+export function renderMessage(kind, ctx) {
+  const prefs = ctx.prefs || DEFAULT_NOTIFICATIONS;
+  const custom = String(prefs.templates?.[kind] || '').trim();
+  if (custom) return renderTemplate(custom, templateValues(kind, { ...ctx, prefs }));
+  switch (kind) {
+    case 'confirmation':
+      return confirmationMessage({ ...ctx, prefs });
+    case 'reminder':
+      return reminderMessage({ ...ctx, today: ctx.today || ctx.appointment.date, minutesLeft: ctx.minutesLeft ?? 60 });
+    case 'rescheduled':
+      return rescheduledMessage({ ...ctx, prefs });
+    case 'cancelled':
+      return cancelledMessage(ctx);
+    default:
+      throw new Error(`unknown kind ${kind}`);
+  }
 }
 
 /** Sent from the panel to check that the connection works. */

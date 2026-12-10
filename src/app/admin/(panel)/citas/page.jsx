@@ -17,6 +17,7 @@ import { AppointmentStats } from '@/components/admin/appointments/AppointmentSta
 import { useAppointmentActions } from '@/components/admin/appointments/useAppointmentActions';
 import { PageHeader, Pagination } from '@/components/ui/Controls';
 import { AdminBadge } from '@/components/admin/AdminBadge';
+import { PendingWhatsAppBanner } from '@/components/admin/whatsapp/PendingWhatsAppBanner';
 import { ErrorState, LoadingState } from '@/components/ui/States';
 
 import { LIMITS } from '@shared/constants.js';
@@ -164,6 +165,7 @@ export default function CitasPage() {
         }
       />
       <ManualAppointmentModal open={creating} initialDate={today} onClose={() => setCreating(false)} onCreated={() => reload({ silent: true })} />
+      <PendingWhatsAppBanner />
       <AppointmentStats summary={data?.summary} />
       <AppointmentFilters
         view={view}

@@ -13,6 +13,7 @@ import { HoursSection } from './HoursSection';
 import { LogoSection } from './LogoSection';
 import { SaveBar } from './SaveBar';
 import { ServicesSection } from './ServicesSection';
+import { WhatsAppReminderSection } from './WhatsAppReminderSection';
 import { SECTION_LABELS, buildPayload, dirtyKeys, dropErrorsFor, mapServerErrors, safeTheme, toEditable, validateDraft } from './configModel';
 
 const FOCUS_SELECTOR = '[aria-invalid="true"], [data-config-alert]';
@@ -150,6 +151,7 @@ export function ConfigEditor({ initial }) {
         />
         <ServicesSection services={draft.services} errors={errors} onChange={(value) => updateKey('services', value)} delay={250} />
         <BookingSection booking={draft.booking} errors={errors} onChange={(value) => updateKey('booking', value)} delay={300} />
+        <WhatsAppReminderSection initial={initial?.notifications} delay={300} />
         <ColorsSection
           colors={draft.themeColors}
           previewColors={previewColors}

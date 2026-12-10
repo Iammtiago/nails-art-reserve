@@ -50,6 +50,9 @@ export const MESSAGE_STATUS = {
 /** A failed send that may have arrived anyway (timeout): check the chat before «Reintentar». */
 export const UNCERTAIN_STATUS = { label: 'Sin confirmar', tone: 'warning' };
 
+/** Never went out and its moment passed (e.g. the appointment already started). */
+export const EXPIRED_STATUS = { label: 'Venció', tone: 'neutral' };
+
 /** Only data-URL images from the API are rendered as the QR. */
 export function safeQr(value) {
   return typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value) ? value : null;

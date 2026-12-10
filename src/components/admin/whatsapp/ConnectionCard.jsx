@@ -95,7 +95,7 @@ function PairingSteps() {
   return (
     <ol className="space-y-2 text-sm text-ink-2">
       {[
-        'Abre WhatsApp en el teléfono del salón.',
+        'Abre WhatsApp en el teléfono del negocio.',
         <>
           Toca <strong className="text-ink">Más opciones ⋮</strong> o <strong className="text-ink">Configuración</strong> y entra a{' '}
           <strong className="text-ink">Dispositivos vinculados</strong>.
@@ -125,7 +125,7 @@ function Pairing({ session, now, refreshing, onCancel }) {
         {session.qr ? (
           <img
             src={session.qr}
-            alt="Código QR para vincular el WhatsApp del salón"
+            alt="Código QR para vincular el WhatsApp del negocio"
             width={264}
             height={264}
             className={`h-64 w-64 rounded-2xl bg-white p-2 shadow-glass transition-opacity sm:h-[264px] sm:w-[264px] ${refreshing ? 'opacity-60' : ''}`}
@@ -344,7 +344,7 @@ export function ConnectionCard({ state, connection, instance, onRefresh, onConne
           </p>
         ) : (
           <p className="text-sm text-ink-2">
-            Vincula el WhatsApp del salón (como en WhatsApp Web) y tus clientas recibirán solas la confirmación, el recordatorio y los avisos de cambios.
+            Vincula el WhatsApp del negocio (como en WhatsApp Web) y tus clientas recibirán solas la confirmación, el recordatorio y los avisos de cambios.
           </p>
         )}
         {connection?.error && !expired ? (

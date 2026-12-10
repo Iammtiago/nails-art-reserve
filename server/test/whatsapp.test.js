@@ -77,7 +77,7 @@ async function fakeFetch(url, init = {}) {
   const body = init.body ? JSON.parse(init.body) : null;
   evo.calls.push({ method: init.method, path, body, headers: init.headers });
   if (init.headers?.apikey !== 'evo-key') return json(401, { response: { message: ['Unauthorized'] } });
-  if (path.startsWith('/message/sendText/')) {
+  if (path.startsWith('/message/sendText/') || path.startsWith('/message/sendMedia/')) {
     await advanceClock(evo.sendAdvanceMs);
     if (evo.sendDelayMs) await delay(evo.sendDelayMs, init.signal);
     if (evo.sendHang) return hang(init.signal);
@@ -103,7 +103,9 @@ async function fakeFetch(url, init = {}) {
   return json(404, { response: { message: ['not found'] } });
 }
 
-const sends = () => evo.calls.filter((c) => c.path.startsWith('/message/sendText/'));
+const sends = () => evo.calls.filter((c) => c.path.startsWith('/message/sendText/') || c.path.startsWith('/message/sendMedia/'));
+/** Text of a send: the message itself, or the caption of the ticket image. */
+const textOf = (call) => call.body.text ?? call.body.caption;
 
 before(async () => {
   app = await startTestApp();
@@ -124,7 +126,17 @@ beforeEach(async () => {
   process.env.EVOLUTION_API_KEY = 'evo-key';
   const { setFixedInstant } = await import('../lib/clock.js');
   setFixedInstant(NOW_ISO);
+  // These suites were written for the reminder «1 hour before» and plain-text confirmations; the
+  // evening reminder and the QR ticket image (the defaults since 2026-12-10) have their own suite.
+  await useLegacyPrefs();
 });
+
+async function useLegacyPrefs() {
+  const { getSettingsDoc } = await import('../services/settings.service.js');
+  const { Settings } = await import('../models/index.js');
+  await getSettingsDoc();
+  await Settings.updateOne({ key: 'main' }, { $set: { 'notifications.reminderMode': 'before', 'notifications.ticketImage': false } });
+}
 
 const book = (body) => request(app).post('/api/appointments').set(CSRF).send(body);
 const moveAsClient = (id, timeSlot, date = SATURDAY) =>
@@ -1014,5 +1026,202 @@ describe('abuse limits', () => {
       assert.ok(!parsed.success || !/[\p{L}\p{M}]\.[\p{L}\p{M}]/u.test(parsed.data.clientName), name);
     }
     assert.equal(createAppointmentSchema.safeParse({ ...base, clientName: 'Ana .Ruiz' }).success, false);
+  });
+});
+
+// ---------- 2026-12-10: evening reminder, ticket image, templates and «Enviar todos» ----------
+
+/** The defaults Karen gets: reminder the evening before at 7 p.m., confirmation with the QR ticket. */
+async function useDefaultPrefs() {
+  const { Settings } = await import('../models/index.js');
+  await Settings.updateOne(
+    { key: 'main' },
+    { $set: { 'notifications.reminderMode': 'eveningBefore', 'notifications.reminderTime': '19:00', 'notifications.ticketImage': true } },
+  );
+}
+
+describe('evening reminder and QR ticket image', () => {
+  it('confirms with the QR ticket as an image and reminds the evening before at 7 p.m.', async () => {
+    await useDefaultPrefs();
+    const res = await book(booking()); // Saturday 10:30, booked on Monday
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(res.body.whatsapp, 'sent');
+    const [confirmation] = sends();
+    assert.equal(confirmation.path, '/message/sendMedia/nails-art');
+    assert.equal(confirmation.body.mediatype, 'image');
+    assert.equal(confirmation.body.mimetype, 'image/png');
+    assert.match(confirmation.body.media, /^[A-Za-z0-9+/]+=*$/, 'base64 without the data: prefix');
+    assert.equal(confirmation.body.fileName, `ticket-${res.body.appointment.bookingCode}.png`);
+    assert.match(confirmation.body.caption, /quedó \*confirmada\*/);
+    assert.match(confirmation.body.caption, /Te escribo la noche anterior para recordártela/);
+    const { Notification } = await import('../models/index.js');
+    assert.equal((await Notification.findOne({ kind: 'confirmation' }).lean()).withImage, true);
+
+    await backdate();
+    evo.calls = [];
+    await at('2026-11-20T22:55:00.000Z'); // Friday 18:55 Caracas
+    assert.equal((await cron()).body.remindersQueued, 0);
+    await at('2026-11-20T23:03:00.000Z'); // Friday 19:03
+    const run = await cron();
+    assert.equal(run.body.remindersQueued, 1, JSON.stringify(run.body));
+    assert.equal(run.body.sent, 1);
+    const [reminder] = sends();
+    assert.equal(reminder.path, '/message/sendText/nails-art', 'the reminder is text only');
+    assert.match(reminder.body.text, /Te recordamos tu cita de \*mañana\*/);
+    assert.match(reminder.body.text, /Mañana a las \*10:30 a\. m\.\*/);
+    await at('2026-11-21T13:30:00.000Z'); // Saturday 09:30: no second reminder
+    await cron();
+    assert.equal(sends().length, 1);
+  });
+
+  it('booked after the evening: reminds 2 hours before', async () => {
+    await useDefaultPrefs();
+    const agent = await loginAgent();
+    await at('2026-11-21T13:00:00.000Z'); // Saturday 09:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '14:00', clientName: 'Luisa Ríos', clientPhone: '04121112233',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(textOf(sends()[0]), /Te escribo 2 horas antes para recordártela/);
+    await backdate('2026-11-21T13:00:00.000Z');
+    evo.calls = [];
+    await at('2026-11-21T15:50:00.000Z'); // 11:50
+    assert.equal((await cron()).body.remindersQueued, 0);
+    await at('2026-11-21T16:03:00.000Z'); // 12:03
+    assert.equal((await cron()).body.remindersQueued, 1);
+    assert.match(sends()[0].body.text, /Tu cita es en/);
+    assert.match(sends()[0].body.text, /Hoy a las \*2:00 p\. m\.\*/);
+  });
+
+  it('an 8 a.m. appointment booked after the evening gets no 6 a.m. reminder, and none is promised', async () => {
+    await useDefaultPrefs();
+    const agent = await loginAgent();
+    await at('2026-11-21T00:00:00.000Z'); // Friday 20:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '08:00', clientName: 'Temprana Díaz', clientPhone: '04121112299',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.doesNotMatch(textOf(sends()[0]), /Te escribo/);
+    await backdate('2026-11-21T00:00:00.000Z');
+    evo.calls = [];
+    for (const iso of ['2026-11-21T10:00:00.000Z', '2026-11-21T10:30:00.000Z', '2026-11-21T11:30:00.000Z']) {
+      await at(iso);
+      assert.equal((await cron()).body.remindersQueued, 0, iso);
+    }
+    assert.equal(sends().length, 0);
+  });
+
+  it('the settings accept the evening mode and its hour, and refuse anything else', async () => {
+    const agent = await loginAgent();
+    const ok = await agent
+      .put('/api/settings')
+      .set(CSRF)
+      .send({ notifications: { reminderMode: 'eveningBefore', reminderTime: '20:00', reminderMinutes: 1440 } });
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(ok.body.settings.notifications.reminderTime, '20:00');
+    assert.equal(ok.body.settings.notifications.reminderMinutes, 1440);
+    for (const bad of [{ reminderMode: 'never' }, { reminderTime: '03:00' }, { reminderTime: '19:15' }]) {
+      assert.equal((await agent.put('/api/settings').set(CSRF).send({ notifications: bad })).status, 422, JSON.stringify(bad));
+    }
+  });
+});
+
+describe('message templates Karen writes', () => {
+  it('fills the fields, keeps unknown ones, drops empty lines, and saves each template on its own', async () => {
+    const agent = await loginAgent();
+    const template = 'Hola {nombre} 💅\n\nTu cita: {fecha} a las {hora}\nCódigo {codigo}\n\n{antes}\n\n{recordatorio}\n\n{desconocido}';
+    const saved = await agent.put('/api/settings').set(CSRF).send({ notifications: { templates: { confirmation: `  ${template}\r\n` } } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.settings.notifications.templates.confirmation, template);
+    const other = await agent
+      .put('/api/settings')
+      .set(CSRF)
+      .send({ notifications: { templates: { reminder: 'Recordatorio {nombre}: {cuando} {hora} ({falta})' } } });
+    assert.equal(other.body.settings.notifications.templates.confirmation, template, 'saving one never wipes the others');
+
+    const res = await book(booking());
+    assert.equal(res.status, 201);
+    assert.equal(
+      sends()[0].body.text,
+      `Hola Ana 💅\n\nTu cita: Sábado, 21 de noviembre a las 10:30 a. m.\nCódigo ${res.body.appointment.bookingCode}\n\n🔔 Te escribo 1 hora antes para recordártela.\n\n{desconocido}`,
+    );
+
+    await backdate();
+    evo.calls = [];
+    await at('2026-11-21T13:30:00.000Z'); // Saturday 09:30
+    await cron();
+    assert.equal(sends()[0].body.text, 'Recordatorio Ana: hoy 10:30 a. m. (1 hora)');
+
+    const tooLong = await agent.put('/api/settings').set(CSRF).send({ notifications: { templates: { cancelled: 'x'.repeat(1001) } } });
+    assert.equal(tooLong.status, 422);
+
+    const restored = await agent.put('/api/settings').set(CSRF).send({ notifications: { templates: { confirmation: '' } } });
+    assert.equal(restored.body.settings.notifications.templates.confirmation, '');
+    evo.calls = [];
+    await at(NOW_ISO);
+    await book(booking({ timeSlot: '14:00', clientPhone: '04247654321', clientName: 'Bea Luna' }));
+    assert.match(sends()[0].body.text, /quedó \*confirmada\*/, 'empty: the original text again');
+  });
+
+  it('a value is never read as a field, and the greeting survives a missing name', async () => {
+    const { renderTemplate } = await import('../../shared/whatsapp-messages.js');
+    assert.equal(renderTemplate('¡Hola, {nombre}! {servicio}', { nombre: '', servicio: '{nombre}' }), '¡Hola! {nombre}');
+  });
+});
+
+describe('«Enviar todos los pendientes»', () => {
+  it('sends what waits, also a confirmation that expired under the old 6-hour rule, and shows the details', async () => {
+    const { Notification } = await import('../models/index.js');
+    evo.state = 'close'; // WhatsApp down when they booked
+    const first = await book(booking());
+    const second = await book(booking({ timeSlot: '14:00', clientPhone: '04247654321', clientName: 'Bea Luna' }));
+    assert.equal(first.body.whatsapp, 'queued');
+    assert.equal(second.body.whatsapp, 'queued');
+    // Expired while nothing ran the job, but her appointment is still ahead.
+    await Notification.updateOne({ clientName: 'Bea Luna' }, { $set: { expiresAt: new Date('2026-11-16T13:00:00.000Z') } });
+
+    const agent = await loginAgent();
+    assert.deepEqual((await agent.get('/api/admin/whatsapp/pending')).body, { count: 2, enabled: true });
+    const closed = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    assert.equal(closed.status, 409, JSON.stringify(closed.body));
+
+    evo.state = 'open';
+    const overview = await agent.get('/api/admin/whatsapp');
+    assert.equal(overview.body.stats.pending, 2);
+    assert.equal(overview.body.pending.length, 2);
+    const row = overview.body.pending.find((m) => m.clientName === 'Bea Luna');
+    assert.equal(row.sendable, true);
+    assert.equal(row.expired, false);
+    assert.equal(row.appointment.date, SATURDAY);
+    assert.equal(row.appointment.timeSlot, '14:00');
+    assert.match(row.appointment.serviceName, /Manicura/i);
+    assert.equal(row.appointment.bookingCode, second.body.appointment.bookingCode);
+    assert.equal(row.appointment.status, 'confirmed');
+
+    evo.calls = [];
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.deepEqual(sent.body, { sent: 2, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sends().length, 2);
+    assert.deepEqual((await agent.get('/api/admin/whatsapp/pending')).body, { count: 0, enabled: true });
+  });
+
+  it('never sends one whose appointment already started, nor one that may have arrived', async () => {
+    const { Notification } = await import('../models/index.js');
+    evo.state = 'close';
+    await book(booking());
+    await book(booking({ timeSlot: '14:00', clientPhone: '04247654321', clientName: 'Bea Luna' }));
+    await Notification.updateOne({ clientName: 'Bea Luna' }, { $set: { status: 'failed', uncertain: true, attempts: 1 } });
+    evo.state = 'open';
+    await at('2026-11-21T15:00:00.000Z'); // Saturday 11:00: the 10:30 one already started
+    const agent = await loginAgent();
+    const overview = await agent.get('/api/admin/whatsapp');
+    assert.equal(overview.body.stats.pending, 0);
+    const ana = overview.body.recent.find((m) => m.clientName === 'Ana Ruiz');
+    assert.equal(ana.expired, true, 'shown as «no se envió a tiempo», not as pending');
+    evo.calls = [];
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    assert.deepEqual(sent.body, { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sends().length, 0);
   });
 });

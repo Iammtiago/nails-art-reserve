@@ -143,7 +143,7 @@ export function TicketCard({ appointment, settings, whatsapp = 'off', onReset, h
         ) : null}
       </div>
 
-      <article aria-label="Ticket de tu cita" className="panel relative mx-auto mt-5 max-w-md overflow-hidden px-5 pb-6 pt-6 sm:px-7">
+      <article aria-label="Ticket de tu cita" className="glass glass-strong relative mx-auto mt-5 max-w-md overflow-hidden px-5 pb-6 pt-6 sm:px-7">
         <header className="flex flex-col items-center text-center">
           <BrandLogo src={logoUrl} name={businessName} size={56} />
           <p className="mt-2 font-display text-xl font-semibold leading-tight text-ink">{businessName}</p>

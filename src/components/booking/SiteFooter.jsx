@@ -8,21 +8,22 @@ import { InstagramGlyph } from './InstagramGlyph';
 import { instagramHandle } from './booking-utils';
 import { telLink } from './landing-utils';
 
-// The footer continues the closing band above it, on the same solid brand colour.
-const LINK = 'on-band-2 inline-flex min-h-[44px] items-center gap-2 rounded-lg px-2 font-medium transition';
+const LINK = 'inline-flex min-h-[44px] items-center gap-2 rounded-lg px-2 font-medium text-ink-2 transition hover:text-primary-ink';
 
 export function SiteFooter({ settings }) {
   const year = settings.now?.date ? settings.now.date.slice(0, 4) : '';
   const handle = instagramHandle(settings.instagramUrl);
   const tel = telLink(settings.phone);
   return (
-    <footer className="band px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-6">
-      <div className="rule-band mx-auto flex max-w-6xl flex-col items-center gap-5 border-t pt-8 text-sm sm:flex-row sm:justify-between">
+    <footer className="px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-10 sm:px-6">
+      <div className="mx-auto flex max-w-6xl flex-col items-center gap-5 border-t border-line pt-8 text-sm sm:flex-row sm:justify-between">
         <div className="flex items-center gap-3">
           <BrandLogo src={settings.logoUrl} name={settings.businessName} size={40} />
           <div>
-            <p className="font-display text-lg font-medium leading-tight">{settings.businessName}</p>
-            <p className="on-band-2 text-xs">© {year} · Reservas en línea</p>
+            <p className="font-display text-lg font-semibold leading-tight text-ink">{settings.businessName}</p>
+            <p className="text-xs text-ink-3">
+              © {year} · Reservas en línea
+            </p>
           </div>
         </div>
         <nav aria-label="Contacto" className="-mx-2 flex flex-wrap items-center justify-center gap-1">

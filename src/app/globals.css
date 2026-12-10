@@ -65,15 +65,7 @@
   h1,
   h2,
   h3 {
-    @apply font-display text-ink;
-    letter-spacing: -0.012em;
-    /* Bodoni's display cut has hairlines that vanish at heading sizes on 1x screens. */
-    font-optical-sizing: none;
-    font-variation-settings: 'opsz' 18;
-  }
-  h1 {
-    font-optical-sizing: auto;
-    font-variation-settings: normal;
+    @apply font-display tracking-tight text-ink;
   }
 
   a {
@@ -308,14 +300,20 @@
     box-shadow: 0 1px 0 rgb(255 255 255 / 0.15) inset;
   }
 
-  /* One coloured word inside a heading: italic, solid accent. */
+  /* One colored word inside a heading: italic, brand gradient. */
   .accent-word {
     @apply italic;
     padding-right: 0.08em;
     color: var(--color-accent-ink);
+    background-image: linear-gradient(100deg, var(--color-primary), var(--color-accent));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
   .glass-deep .accent-word {
-    color: var(--color-secondary);
+    background-image: linear-gradient(100deg, var(--color-secondary), #fff);
   }
 
   /* Four-point sparkle. */
@@ -349,12 +347,30 @@
     background-image: linear-gradient(135deg, var(--color-primary) 10%, color-mix(in srgb, var(--color-accent) 70%, var(--color-primary)));
   }
   .btn-primary {
-    @apply bg-primary text-primary-on hover:bg-[var(--color-primary-hover)];
-    box-shadow: 0 1px 2px rgb(var(--color-text-rgb) / 0.18), 0 8px 18px -12px rgb(var(--color-primary-rgb) / 0.7);
+    @apply bg-brand-grad text-primary-on shadow-lift hover:brightness-110;
+    isolation: isolate;
+    overflow: hidden;
+  }
+  .btn-primary::after,
+  .btn-light::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(110deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
+    transform: translateX(-120%);
+    transition: transform 700ms ease;
+    pointer-events: none;
+  }
+  .btn-primary:hover::after,
+  .btn-light:hover::after {
+    transform: translateX(120%);
   }
   /* For deep surfaces: the main action in solid white, the second one outlined. */
   .btn-light {
     @apply bg-white text-primary-ink shadow-lift;
+    isolation: isolate;
+    overflow: hidden;
   }
   /* On a solid primary band: the action takes the band's text colour, the second one is outlined. */
   .btn-inverse {

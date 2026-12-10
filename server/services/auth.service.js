@@ -15,6 +15,8 @@ import { hit, peek, tooMany } from './rate-limit.service.js';
 const SESSION_HOURS = 12;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 5;
+// Per account, across every IP. Higher than the per-IP limit so a stranger cannot easily lock the salon out.
+const LOGIN_MAX_FAILURES_PER_USER = 20;
 
 // ---------- session secret ----------
 
@@ -109,16 +111,19 @@ export async function authStatus(req) {
 
 export async function login({ username, password }, { ip }) {
   const limitKey = `login:${ip}`;
+  const userKey = `login-user:${String(username).toLowerCase()}`;
   const limited = env().rateLimitsEnabled;
   if (limited) {
     const { count, resetAt } = await peek(limitKey, LOGIN_WINDOW_MS);
     if (count >= LOGIN_MAX_FAILURES) throw tooMany('Demasiados intentos fallidos.', resetAt);
+    const perUser = await peek(userKey, LOGIN_WINDOW_MS);
+    if (perUser.count >= LOGIN_MAX_FAILURES_PER_USER) throw tooMany('Demasiados intentos fallidos.', perUser.resetAt);
   }
 
   const admin = await AdminUser.findOne({ username }).lean();
   const valid = admin ? await verifyPassword(password, admin.passwordHash) : await burnPasswordCheck(password);
   if (!valid) {
-    if (limited) await hit(limitKey, LOGIN_WINDOW_MS);
+    if (limited) await Promise.all([hit(limitKey, LOGIN_WINDOW_MS), hit(userKey, LOGIN_WINDOW_MS)]);
     throw new AppError(401, 'Usuario o contraseña incorrectos.', { code: 'BAD_CREDENTIALS' });
   }
   await AdminUser.updateOne({ _id: admin._id }, { $set: { lastLoginAt: new Date() } });

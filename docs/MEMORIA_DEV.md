@@ -154,11 +154,12 @@ Detalle completo: `docs/CAMBIOS-WHATSAPP.md` (qué y por qué) y `docs/whatsapp-
 ```
 Reserva / cambio ──► API en Vercel ──► Evolution API en Render ──► WhatsApp de la clienta
                          ▲                     └── sesión de WhatsApp guardada en Postgres (Neon)
-GitHub Actions ──────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
+cron-job.org ────────────┘  cada 10 min: GET /api/cron/whatsapp con «Authorization: Bearer CRON_SECRET»
+                              cada 5 min: GET / a Evolution para que Render no se duerma
 ```
 
 1. Reservar, reagendar o cancelar guarda primero el mensaje en `notifications` con clave única y luego mira la conexión 1,5 s como mucho. Si está `open`, lo envía ya; si no, queda pendiente. La reserva nunca falla por WhatsApp.
-2. El cron (GitHub Actions, minutos 3, 13, 23…) primero despierta a Evolution con `GET /` al secreto `EVOLUTION_URL`, después llama a la app. La app encola recordatorios y manda lo pendiente antes de 13 s desde que llegó la petición.
+2. El cron son dos trabajos de cron-job.org (desde el 10 dic 2026; antes era GitHub Actions): uno llama a la app cada 10 min y otro visita la raíz de Evolution cada 5 min para que no se duerma. La app encola recordatorios y manda lo pendiente antes de 13 s desde que llegó la petición.
 3. Antes de cada envío se relee la cita y se rearma el texto; si la cita cambió o ya empezó, el mensaje se omite.
 
 **Variables (solo nombres, nunca valores).**
@@ -166,7 +167,7 @@ GitHub Actions ──────────┘  cada 10 min: GET /api/cron/wha
 | Dónde | Nombres |
 |---|---|
 | Vercel (Production) | `EVOLUTION_API_URL` (sin barra final), `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` (opcional, `nails-art`), `CRON_SECRET` (16+ caracteres) |
-| GitHub Actions | secreto `CRON_SECRET` (el mismo de Vercel), variable `APP_URL`, secreto `EVOLUTION_URL` (opcional, para despertarlo) |
+| cron-job.org | trabajo `GET <app>/api/cron/whatsapp` cada 10 min con cabecera `Authorization: Bearer <CRON_SECRET>` (el mismo de Vercel); trabajo `GET <evolution>/` cada 5 min, sin cabeceras. Los secretos viejos de GitHub Actions (`CRON_SECRET`, `EVOLUTION_URL`, `APP_URL`) ya no se usan |
 | Render | `AUTHENTICATION_API_KEY` (**debe ser igual** a `EVOLUTION_API_KEY` de Vercel), `SERVER_URL`, `DATABASE_CONNECTION_URI` (Neon) y las fijas del blueprint |
 
 Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue igual. Tras cambiar variables en Vercel hay que redesplegar.
@@ -175,14 +176,14 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 
 | Respuesta | Estado de Evolution | Qué hacer |
 |---|---|---|
-| 401 | — | `CRON_SECRET` distinto entre GitHub y Vercel, o corto |
+| 401 | — | La cabecera de cron-job.org no lleva `Bearer ` más el mismo `CRON_SECRET` de Vercel, o el secreto es corto |
 | 200 `skipped: not_configured` | — | Faltan las variables de Evolution en Vercel o falta redesplegar |
 | 200 `skipped: disabled` | — | El interruptor general del panel está apagado |
-| **503** | `connecting` o `unreachable` | Nadie escaneó el QR (instancia esperando vínculo), Render dormido, URL mala **o clave distinta** (ver abajo). La Action reintenta 2 veces con 20 s y queda en rojo |
-| 200 con `connection: close` o `missing` | Desvinculado o instancia sin crear | **No envía nada y la Action sale en verde.** Hay que vincular en el panel |
+| **503** | `connecting` o `unreachable` | Nadie escaneó el QR (instancia esperando vínculo), Render dormido, URL mala **o clave distinta** (ver abajo). cron-job.org lo marca como fallo; los mensajes esperan a la corrida siguiente |
+| 200 con `connection: close` o `missing` | Desvinculado o instancia sin crear | **No envía nada y cron-job.org lo marca como éxito.** Hay que vincular en el panel |
 | 200 con `connection: open` | Vinculado | Envía; `sent`, `failed`, `skipped` dicen cuánto |
 
-**Clave distinta (401 de Evolution).** Si `EVOLUTION_API_KEY` de Vercel no coincide con `AUTHENTICATION_API_KEY` de Render, Evolution responde 401. El cron lo cuenta como `unreachable` y responde 503, así que desde la Action se ve igual que «dormido». El panel sí lo distingue: Panel → WhatsApp muestra el error «Evolution API 401…». Arreglo: copiar la clave de Render a Vercel y redesplegar.
+**Clave distinta (401 de Evolution).** Si `EVOLUTION_API_KEY` de Vercel no coincide con `AUTHENTICATION_API_KEY` de Render, Evolution responde 401. El cron lo cuenta como `unreachable` y responde 503, así que desde cron-job.org se ve igual que «dormido». El panel sí lo distingue: Panel → WhatsApp muestra el error «Evolution API 401…». Arreglo: copiar la clave de Render a Vercel y redesplegar.
 
 **Vincular el WhatsApp (QR).**
 
@@ -193,7 +194,7 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 
 **Versión de Evolution.** Fija en `evoapicloud/evolution-api:v2.3.8` (la que era `latest` el 2026-12-10, mismo digest). Nunca `latest`: cambia sola en cada redespliegue de Render. Subirla a propósito y probando antes. Si el servicio se creó a mano en Render (no por blueprint), la etiqueta se cambia allí.
 
-**Estado al 2026-12-10.** Código en `main` (PR #14 y #15). Variables puestas en Vercel y en GitHub; el deploy de producción es posterior a ellas. La Action del 10 dic despertó a Evolution (HTTP 200) y la app respondió 503: falta vincular el teléfono o la clave no coincide. Pendiente: vincular, prueba real y un pinger externo cada 5 min para que Render no se duerma.
+**Estado al 2026-12-10.** Código en `main` (PR #14 y #15). Variables puestas en Vercel y en GitHub; el deploy de producción es posterior a ellas. La Action del 10 dic despertó a Evolution (HTTP 200) y la app respondió 503: falta vincular el teléfono o la clave no coincide. Pendiente: crear los dos trabajos de cron-job.org, vincular y prueba real.
 
 **Para portarlo a otro sistema de citas.** Ver §11 puntos 18–21. Cambiar `EVOLUTION_INSTANCE` por sistema (una instancia y un número por negocio), los textos de `shared/whatsapp-messages.js` y la zona horaria. Evolution usa WhatsApp Web, no la API oficial de Meta: usar WhatsApp Business y nunca envíos masivos.
 
@@ -239,7 +240,7 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 18. Mensajes a la clienta (WhatsApp u otro canal) por **bandeja de salida**: se guarda primero con clave única por mensaje, se envía después, y el envío nunca tumba la reserva. El texto se rearma justo antes de enviar con la cita actual; si la cita cambió, el mensaje viejo se descarta.
 19. Un envío que se cortó por tiempo **no se reintenta solo** («Sin confirmar» + «Reintentar» manual); solo se reintenta lo que seguro no salió.
 20. Límites contra abusos por número (no solo por IP) en las rutas públicas que disparan mensajes; lo que hace el admin desde el panel siempre se avisa y no gasta el cupo.
-21. Trabajo programado con plazo contado desde que llegó la petición y sin empezar envíos que no alcanza a terminar; en planes gratis, cron externo (GitHub Actions) y servidor de WhatsApp aparte.
+21. Trabajo programado con plazo contado desde que llegó la petición y sin empezar envíos que no alcanza a terminar; en planes gratis, cron externo (cron-job.org; GitHub Actions retrasa o salta corridas) y servidor de WhatsApp aparte.
 
 Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
@@ -263,12 +264,18 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **Una función serverless que muere a mitad de envío** deja el mensaje en `sending`; si otra corrida lo retoma, sale dos veces. Nunca retomar `sending` solo (`c4cc5f3`).
 - **El mismo WhatsApp escrito de dos formas** (México +52 1, Argentina +54 9, Brasil) se salta los límites por número: contar con `whatsappCanonical`/`whatsappSpellings` (`c4cc5f3`).
 - **Un nombre como «evil.com»** se vuelve enlace en WhatsApp: el saludo usa solo letras del primer nombre (`c4cc5f3`).
-- **Render gratis se duerme** y tarda hasta un minuto en despertar; Vercel solo espera segundos: el cron responde 503 y la Action despierta a Evolution antes.
+- **Render gratis se duerme** y tarda hasta un minuto en despertar; Vercel solo espera segundos: el cron responde 503; el trabajo de 5 min de cron-job.org lo mantiene despierto.
 - **Imagen `latest` en Render** puede cambiar el comportamiento en cualquier redespliegue: versión fija (`v2.3.8` desde 2026-12-10).
-- **Una clave distinta entre Vercel y Render se ve como «dormido»** en la Action (503): el error real solo aparece en Panel → WhatsApp («Evolution API 401…»).
-- **WhatsApp desvinculado (`close`) deja la Action en verde** sin enviar nada: el verde de la Action no prueba que salgan mensajes; mirar Panel → WhatsApp.
+- **Una clave distinta entre Vercel y Render se ve como «dormido»** en el cron (503): el error real solo aparece en Panel → WhatsApp («Evolution API 401…»).
+- **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-10 · El cron de WhatsApp pasa de GitHub Actions a cron-job.org (PR #21)
+- Qué cambió: se borró `.github/workflows/whatsapp-cron.yml`. Dos trabajos en cron-job.org: `GET /api/cron/whatsapp` cada 10 min con `Authorization: Bearer CRON_SECRET`, y `GET` a la raíz de Evolution cada 5 min. La ruta de la app no cambió.
+- Por qué: GitHub retrasa o salta las corridas programadas (15 a 60 min) y las apaga tras 60 días sin actividad; un recordatorio podía salir tarde o no salir.
+- Regla para otros sistemas: §9 bis (tabla del cron) y §11 punto 21. Crear los trabajos antes de borrar el viejo.
+- Archivos: `.github/workflows/whatsapp-cron.yml` (borrado), `docs/whatsapp-evolution.md`, `docs/CAMBIOS-WHATSAPP.md` (4.12), `README.md`, `.env.example`.
 
 ### 2026-12-10 · Evolution con versión fija y diagnóstico del 503 (rama `claude/evolution-version-fija`)
 - Qué cambió: el blueprint de Render usa `evoapicloud/evolution-api:v2.3.8` en vez de `latest`; los pendientes de los docs dicen dónde está la configuración. Sin cambio de lógica en la app.

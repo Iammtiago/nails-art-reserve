@@ -9,7 +9,7 @@ import {
   TICK_MINUTES,
 } from './constants.js';
 import { normalizePhone } from './phone.js';
-import { REMINDER_MINUTES_OPTIONS } from './whatsapp-messages.js';
+import { REMINDER_MINUTES_OPTIONS, REMINDER_MODES, REMINDER_TIME_OPTIONS, TEMPLATE_MAX_CHARS } from './whatsapp-messages.js';
 import { diffDays, isValidDate, isValidTime, toMinutes } from './time.js';
 
 // ---------- primitives ----------
@@ -348,6 +348,17 @@ const logoField = z.union(
   { error: 'Logo inválido.' },
 );
 
+const templateText = z
+  .string()
+  .transform((v) => v.replace(/\r\n?/g, '\n').trim())
+  .pipe(z.string().max(TEMPLATE_MAX_CHARS, `Máximo ${TEMPLATE_MAX_CHARS} caracteres.`));
+
+/** Karen's message texts; '' goes back to the original. Only the kinds sent change. */
+export const templatesSchema = z
+  .strictObject({ confirmation: templateText, reminder: templateText, rescheduled: templateText, cancelled: templateText })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, 'No hay cambios.');
+
 export const notificationsSchema = z
   .strictObject({
     whatsappEnabled: z.boolean(),
@@ -358,6 +369,10 @@ export const notificationsSchema = z
       .number()
       .int()
       .refine((v) => REMINDER_MINUTES_OPTIONS.includes(v), 'Elige cuánto antes se envía el recordatorio.'),
+    reminderMode: z.enum(REMINDER_MODES, { error: 'Elige cuándo se envía el recordatorio.' }),
+    reminderTime: z.enum(REMINDER_TIME_OPTIONS, { error: 'Elige la hora del recordatorio.' }),
+    ticketImage: z.boolean(),
+    templates: templatesSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'No hay cambios.');

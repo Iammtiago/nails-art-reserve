@@ -21,7 +21,7 @@ Convenciones:
 | Mensaje | Cuándo sale |
 |---|---|
 | Confirmación | Al reservar en https://nails-art-sc.vercel.app o cuando Karen agenda la cita desde el panel |
-| Recordatorio | Antes de la cita: 1 hora por defecto; Karen elige 30 min, 1 h, 1 h 30, 2 h o 3 h |
+| Recordatorio | La noche anterior a las 7:00 p. m. por defecto; Karen elige otra hora (4–9 p. m.) o un rato antes, de 30 min a 1 día (sección 5.2) |
 | Reagendada | Cuando la cita cambia de día u hora, la mueva la clienta o Karen |
 | Cancelada | Cuando la clienta o Karen cancelan |
 
@@ -34,6 +34,8 @@ Convenciones:
 - Rama `chore/cron-externo-whatsapp` (10 dic 2026): el trabajo programado pasa de GitHub Actions a cron-job.org (sección 4.12).
 
 Con PR #15 pasaron las 120 pruebas automáticas y el build.
+
+La rama `feat/whatsapp-plantillas-y-envio` (10 dic 2026) suma el recordatorio de la noche anterior, los textos propios, el ticket QR como imagen y «Enviar todos» (sección 5).
 
 Sin las variables de Evolution API la app no envía nada y sigue funcionando igual que antes.
 
@@ -81,7 +83,9 @@ Cada mensaje se guarda primero en la colección `notifications` (`server/models/
 
 - **Vencimiento (`expiresAt`):**
   - El recordatorio vale hasta 10 minutos antes de la cita.
-  - Los avisos valen hasta 6 horas, y nunca después de que empiece la cita.
+  - La confirmación y los avisos valen hasta que empieza la cita (antes del 10 dic 2026, 6 horas).
+  - «Enviar todos» puede revivir un mensaje vencido de los últimos 14 días si todavía sirve (sección 5.5).
+- **`withImage`:** el mensaje salió con la imagen del ticket QR (sección 5.4).
 - **`bySalon`:** marca los avisos que salen porque Karen actuó desde el panel. No cuentan para el límite por número (sección 4.4).
 - **Limpieza:** el historial se borra solo a los 120 días. Las citas nunca se tocan.
 
@@ -89,7 +93,8 @@ Cada mensaje se guarda primero en la colección `notifications` (`server/models/
 
 - Son funciones puras. El servidor las usa para enviar y el panel las usa para las vistas previas («Así le llegan»).
 - Usan el formato de WhatsApp: `*negrita*`, `_cursiva_` y `~tachado~` (en «Reagendada», la hora vieja sale tachada).
-- La regla «¿le llegará recordatorio?» vive aquí, en `willGetReminder`. La usan el trabajo programado para encolarlo y los textos para prometerlo. Así nunca se contradicen.
+- La regla «¿cuándo le llega el recordatorio?» vive aquí, en `reminderLead` (y `willGetReminder`). La usan el trabajo programado para encolarlo y los textos para prometerlo. Así nunca se contradicen.
+- `renderMessage(tipo, datos)` usa el texto propio de Karen si existe (`renderTemplate`) y, si no, el original (sección 5.3).
 - Los mensajes enlazan a `/?citas=1`, que abre «Mis citas» en el portal.
 
 ### 2.4 Los teléfonos (`shared/phone.js`)
@@ -105,10 +110,13 @@ Un mismo WhatsApp se puede escribir de varias formas en México, Argentina y Bra
 En **Panel → WhatsApp** (`src/components/admin/whatsapp/`) Karen tiene:
 
 - **Conexión:** «Conectar WhatsApp» muestra un QR que se renueva cada 40 s. También hay un código para vincular sin cámara. Ya conectado, se ven el número y el nombre del perfil, y el botón **Desconectar**.
-- **Mensajes automáticos:** interruptor general («Enviar mensajes por WhatsApp»), «Confirmación al reservar», «Recordatorio antes de la cita» con «¿Cuánto antes?» y «Avisos de cambios».
+- **Por enviar** (`#por-enviar`): los mensajes que todavía pueden salir, con la fecha y hora de la cita, y el botón **Enviar todos** (sección 5.5).
+- **Mensajes automáticos:** interruptor general («Enviar mensajes por WhatsApp»), «Confirmación al reservar», «Recordatorio antes de la cita» con «¿Cuándo le llega?», «Avisos de cambios» y «Enviar el ticket QR como imagen».
 - **Enviar una prueba** a cualquier número.
-- **Así le llegan:** vista previa de cada mensaje.
-- **Últimos mensajes:** los 30 más recientes con su estado, intentos y error, y el botón **Reintentar** en los que fallaron.
+- **Textos de los mensajes** (`#plantillas`): editor de cada mensaje con vista previa (sección 5.3). Reemplaza a «Así le llegan».
+- **Últimos mensajes:** los 30 más recientes con su estado, intentos, error y los datos de la cita, y el botón **Reintentar** en los que fallaron.
+
+En **Configuración** está «Recordatorio por WhatsApp» y en **Citas** el aviso «N mensajes de WhatsApp por enviar».
 
 Además:
 
@@ -276,7 +284,68 @@ Aquí van agrupados por tipo de problema.
 
 ---
 
-## 5. Configuración paso a paso
+## 5. Recordatorio de la noche anterior, textos propios, ticket QR y «Enviar todos»
+
+Rama `feat/whatsapp-plantillas-y-envio` · 10 dic 2026
+
+**Por qué.** El 10 dic una confirmación de Cintya llevaba 20 horas «Pendiente». Ningún proceso la había enviado: la Action de GitHub casi no corre (2 corridas en 2 días, las dos fallidas) y la confirmación solo valía 6 horas. Karen además pidió:
+
+- ver la fecha y la hora de la cita en cada tarjeta sin abrir el mensaje;
+- un botón para mandar de una vez todo lo pendiente, también desde Citas;
+- elegir cuándo sale el recordatorio, sobre todo **la noche anterior a las 7–8 p. m.**;
+- escribir sus propios textos para los cuatro mensajes;
+- mandar imágenes (se decidió: solo el ticket QR).
+
+### 5.1 ¿Sale aunque nadie tenga la página abierta?
+
+Sí, pero solo si algo llama a `GET /api/cron/whatsapp` cada pocos minutos. La confirmación y los avisos intentan salir en el momento de la reserva; si Evolution no responde, quedan en la bandeja. El recordatorio **nunca** sale en el momento: siempre lo encola y lo envía el trabajo programado.
+
+Desde el 10 dic 2026 ese trabajo lo llama cron-job.org cada 10 minutos (sección 4.12). Antes lo hacía GitHub Actions, que casi no corría. Si el trabajo se cae, «Enviar todos» es la salida manual.
+
+### 5.2 Cuándo sale el recordatorio
+
+En **Configuración → Recordatorio por WhatsApp** o en **WhatsApp → Mensajes automáticos**:
+
+| Modo | Valor guardado | Qué hace |
+|---|---|---|
+| La noche anterior (por defecto) | `reminderMode: 'eveningBefore'`, `reminderTime: '19:00'` | Sale el día antes a la hora elegida, entre 4:00 p. m. y 9:00 p. m., cada media hora |
+| Un rato antes | `reminderMode: 'before'`, `reminderMinutes` | 30 min, 1 h, 1 h 30, 2 h, 3 h, 6 h, 12 h o 1 día antes |
+
+Si la clienta reserva cuando la hora de la noche anterior ya pasó, el recordatorio sale **2 horas antes** de la cita, nunca antes de las 7:00 a. m. Si tampoco cabe, no hay recordatorio. Un recordatorio solo se programa si la reserva se hizo al menos 30 minutos antes de la hora de envío.
+
+Toda la regla vive en `reminderLead()` de `shared/whatsapp-messages.js`. La usan el trabajo programado para encolar y la confirmación para prometer («🔔 Te escribo la noche anterior para recordártela.»), así nunca se contradicen. El recordatorio de la noche anterior abre con «Te recordamos tu cita de *mañana*».
+
+### 5.3 Textos propios
+
+**WhatsApp → Textos de los mensajes** tiene una pestaña por mensaje (confirmación, recordatorio, reagendada, cancelada):
+
+- Karen escribe el texto y toca un dato para meterlo donde está el cursor: `{nombre}`, `{fecha}`, `{hora}`, `{hora_fin}`, `{cuando}` (hoy/mañana), `{servicio}`, `{duracion}`, `{codigo}`, `{recordatorio}`, `{antes}` (hora vieja, solo reagendada), `{falta}` (solo recordatorio), `{enlace}`, `{reservar}`, `{negocio}`.
+- Debajo ve cómo le llega a la clienta con una cita de ejemplo.
+- Máximo 1000 caracteres. «Volver al original» deja el texto de fábrica.
+- Se guarda en `settings.notifications.templates.<tipo>`. Vacío significa «usar el original». Cada tipo se guarda por separado, así guardar uno no borra los otros.
+- `renderTemplate()` reemplaza en una sola pasada (un nombre con llaves no se vuelve otro dato), deja tal cual los datos que no conoce y limpia líneas vacías dobles.
+
+### 5.4 Ticket QR como imagen
+
+Con «Enviar el ticket QR como imagen» encendido (por defecto), la confirmación y la reagendada salen como imagen del QR con el texto de pie (`sendImage` → `/message/sendMedia/{instancia}` de Evolution). Si el texto pasa de 1000 caracteres, sale solo el texto. El registro guarda `withImage` y el panel muestra «con ticket QR».
+
+### 5.5 «Enviar todos» y tarjetas con la cita
+
+- **WhatsApp → Por enviar** lista los mensajes que todavía pueden salir, ordenados por fecha y hora de la cita. Cada tarjeta muestra «Hoy»/«Mañana», el día, el rango de horas, el servicio y el código, y avisa si la cita se canceló o se movió.
+- **Enviar todos (N)** está ahí y en un aviso arriba de **Citas** (solo aparece si hay pendientes; se revisa cada 60 s).
+- `POST /api/admin/whatsapp/send-pending` revisa la conexión, encola los recordatorios que tocan y manda hasta 50 mensajes en 9 s, con 1,5 s entre uno y otro para no parecer envío masivo. El panel repite la llamada hasta vaciar la lista (máximo 12 rondas; se detiene si una ronda tiene fallos).
+- Los «Sin confirmar» no se incluyen: siguen pidiendo «Reintentar» a mano.
+- **Revivir vencidos.** Un mensaje vencido de los últimos 14 días vuelve a salir si todavía sirve: la cita sigue igual y no ha empezado (al recordatorio le deben quedar al menos 10 minutos).
+
+### 5.6 Cambios en el vencimiento
+
+La confirmación y los avisos ahora valen **hasta que empieza la cita** (antes, 6 horas). Una confirmación que sale un día tarde igual dice el día y la hora correctos.
+
+**Cómo se probó.** 149 pruebas en verde (9 nuevas: noche anterior, ticket QR, textos propios y «Enviar todos») y `next build` OK. En local, contra un Evolution falso: «Enviar todos» desde WhatsApp y desde Citas (las imágenes llegaron por `sendMedia`), el error claro con WhatsApp desconectado, guardar y restaurar un texto y cambiar el modo del recordatorio en Configuración.
+
+---
+
+## 6. Configuración paso a paso
 
 Aquí solo van los **nombres**. Los valores se ponen directo en cada servicio y nunca se escriben en el repo, en documentos ni en chats.
 
@@ -317,13 +386,13 @@ El detalle de cada paso está en [`docs/whatsapp-evolution.md`](whatsapp-evoluti
    | `GET https://nails-art-sc.vercel.app/api/cron/whatsapp` | 10 min | Cabecera `Authorization: Bearer <CRON_SECRET>`, el mismo valor que en Vercel |
    | `GET https://<nombre>.onrender.com/` | 5 min | Sin cabeceras. Mantiene despierto a Evolution |
 
-5. **Vincular y probar.** En el panel, vincula el WhatsApp del negocio y manda una prueba (sección 6.1).
+5. **Vincular y probar.** En el panel, vincula el WhatsApp del negocio y manda una prueba (sección 7.1).
 
 ---
 
-## 6. Operación
+## 7. Operación
 
-### 6.1 Conectar el WhatsApp
+### 7.1 Conectar el WhatsApp
 
 1. Entra a **Panel → WhatsApp** y toca **Conectar WhatsApp**.
 2. En el teléfono del negocio abre WhatsApp → Dispositivos vinculados → Vincular un dispositivo.
@@ -332,7 +401,7 @@ El detalle de cada paso está en [`docs/whatsapp-evolution.md`](whatsapp-evoluti
 
 Si el QR vence sin escanearse, toca **Generar otro código**.
 
-### 6.2 Cambiar a otro teléfono
+### 7.2 Cambiar a otro teléfono
 
 1. Toca **Desconectar** y confirma. El panel avisa que las clientas dejan de recibir mensajes hasta vincular otro teléfono.
 2. Toca **Conectar WhatsApp** y escanea el QR con el teléfono nuevo.
@@ -346,7 +415,7 @@ Si el QR vence sin escanearse, toca **Generar otro código**.
   - avisos, hasta 6 horas y nunca después de que empiece la cita.
 - Lo que venció mientras tanto ya no sale.
 
-### 6.3 Si Render se duerme
+### 7.3 Si Render se duerme
 
 - El plan gratis duerme Evolution tras 15 minutos sin visitas.
 - El trabajo «Despertar Evolution» de cron-job.org lo visita cada 5 minutos para que no se duerma.
@@ -354,7 +423,7 @@ Si el QR vence sin escanearse, toca **Generar otro código**.
 
 La sesión queda guardada en Neon. Si algún día se cae, el panel muestra «Desconectado» y basta con volver a escanear el QR.
 
-### 6.4 Problemas frecuentes
+### 7.4 Problemas frecuentes
 
 | Síntoma | Causa | Qué hacer |
 |---|---|---|
@@ -369,10 +438,11 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 
 ---
 
-## 7. Pendientes
+## 8. Pendientes
 
 - **Dejar la configuración completa:** crear los dos trabajos de cron-job.org, vincular el teléfono y mandar una prueba real. Al 10 dic 2026 las variables ya están en Vercel (`EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `CRON_SECRET`). La última Action despertó a Evolution (HTTP 200), pero `/api/cron/whatsapp` respondió 503: Evolution está `connecting` o la app no lo alcanza. Lo normal es que falte escanear el QR en **Panel → WhatsApp**; si el panel muestra un error de Evolution 401/403, la `EVOLUTION_API_KEY` de Vercel no coincide con la `AUTHENTICATION_API_KEY` de Render.
 - **Borrar lo viejo de GitHub:** los secretos `CRON_SECRET` y `EVOLUTION_URL` y la variable `APP_URL` de Actions ya no se usan.
 - **Versión de Evolution fija.** El blueprint usa `v2.3.8` (la que era `latest` el 10 dic 2026). Si el servicio de Render se creó a mano, cambia allí la imagen a la misma etiqueta. Súbela a propósito, después de probar la nueva.
 - **Cuidar el número.** Evolution usa WhatsApp Web por detrás y no es la API oficial de Meta. Conviene usar WhatsApp Business y no mandar mensajes masivos.
 - **Vigilar cron-job.org** con su aviso por correo cuando un trabajo falle varias veces seguidas.
+- **Bot que responda (v2).** Contestar los mensajes de las clientas con respuestas personalizadas: webhook `MESSAGES_UPSERT` de Evolution, sin responder en grupos ni a la propia Karen.

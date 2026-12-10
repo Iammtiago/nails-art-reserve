@@ -4,7 +4,7 @@ import { connectInstance, logoutInstance, whatsappConfigured } from '../lib/evol
 import { AppError } from '../lib/errors.js';
 import { validate } from '../middleware/index.js';
 import { rateLimit } from '../services/rate-limit.service.js';
-import { retryNotification, sendTestMessage, whatsappOverview } from '../services/notification.service.js';
+import { pendingSummary, retryNotification, sendPendingNow, sendTestMessage, whatsappOverview } from '../services/notification.service.js';
 
 // Mounted at /api/admin/whatsapp, behind requireAdmin.
 export const whatsappRouter = Router();
@@ -22,6 +22,25 @@ function requireConfigured(_req, _res, next) {
 whatsappRouter.get('/', async (_req, res) => {
   res.json(await whatsappOverview());
 });
+
+// GET /api/admin/whatsapp/pending — how many messages «Enviar todos» would send (no call to
+// WhatsApp, so other pages such as Citas can show it without waiting).
+whatsappRouter.get('/pending', async (_req, res) => {
+  res.json(await pendingSummary());
+});
+
+// POST /api/admin/whatsapp/send-pending — sends the pending messages now, a few seconds apart.
+// Answers { sent, failed, skipped, remaining }; the panel calls again while some remain.
+whatsappRouter.post(
+  '/send-pending',
+  requireConfigured,
+  rateLimit({ bucket: 'whatsapp-send-pending', limit: 120, windowMs: 10 * 60 * 1000, message: 'Demasiados envíos seguidos. Espera unos minutos.' }),
+  async (_req, res) => {
+    // 9 s of sends: the login, the database and the connection check already used part of the
+    // function's 15 s.
+    res.json(await sendPendingNow({ budgetMs: 9_000 }));
+  },
+);
 
 // POST /api/admin/whatsapp/connect — QR (and pairing code) to link the salon's phone.
 whatsappRouter.post('/connect', requireConfigured, async (_req, res) => {

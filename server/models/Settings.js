@@ -8,7 +8,13 @@ import {
   LIMITS,
   SLOT_DURATION_OPTIONS,
 } from '../../shared/constants.js';
-import { DEFAULT_NOTIFICATIONS, REMINDER_MINUTES_OPTIONS } from '../../shared/whatsapp-messages.js';
+import {
+  DEFAULT_NOTIFICATIONS,
+  REMINDER_MINUTES_OPTIONS,
+  REMINDER_MODES,
+  REMINDER_TIME_OPTIONS,
+  TEMPLATE_MAX_CHARS,
+} from '../../shared/whatsapp-messages.js';
 
 const { Schema } = mongoose;
 
@@ -92,7 +98,17 @@ const settingsSchema = new Schema(
       confirmations: { type: Boolean, default: DEFAULT_NOTIFICATIONS.confirmations },
       reminders: { type: Boolean, default: DEFAULT_NOTIFICATIONS.reminders },
       changes: { type: Boolean, default: DEFAULT_NOTIFICATIONS.changes },
+      reminderMode: { type: String, default: DEFAULT_NOTIFICATIONS.reminderMode, enum: REMINDER_MODES },
+      reminderTime: { type: String, default: DEFAULT_NOTIFICATIONS.reminderTime, enum: REMINDER_TIME_OPTIONS },
       reminderMinutes: { type: Number, default: DEFAULT_NOTIFICATIONS.reminderMinutes, enum: REMINDER_MINUTES_OPTIONS },
+      ticketImage: { type: Boolean, default: DEFAULT_NOTIFICATIONS.ticketImage },
+      // Karen's own texts; empty = the original message.
+      templates: {
+        confirmation: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
+        reminder: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
+        rescheduled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
+        cancelled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
+      },
     },
     // One-time data fixes already applied to this document (see settings.service.js).
     appliedMigrations: { type: [String], default: [] },

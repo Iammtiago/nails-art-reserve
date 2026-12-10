@@ -143,7 +143,7 @@ export function AnalyticsDashboard() {
         <PageHeader
           eyebrow="Estadísticas"
           title="Análisis"
-          description="Cómo le va al salón: citas, asistencia, días y horas con más movimiento, y recomendaciones con IA."
+          description="Cómo le va a tu negocio: citas, asistencia, días y horas con más movimiento, y recomendaciones con IA."
           actions={<Segmented ariaLabel="Periodo" options={RANGE_OPTIONS.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />}
         />
       </div>

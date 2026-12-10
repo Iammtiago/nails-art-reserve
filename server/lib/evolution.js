@@ -125,6 +125,30 @@ export async function sendText(number, text, { timeoutMs } = {}) {
   }
 }
 
+/**
+ * Sends an image with the message as its caption (one WhatsApp message, like sendText).
+ * @param {string} number digits with country code
+ * @param {{ base64: string, mimetype?: string, fileName?: string, caption?: string }} image base64 without the data: prefix
+ * @param {{ timeoutMs?: number }} [options]
+ * @returns {Promise<{ id: string|null }>}
+ */
+export async function sendImage(number, { base64, mimetype = 'image/png', fileName = 'imagen.png', caption = '' }, { timeoutMs } = {}) {
+  try {
+    const data = await call(
+      'POST',
+      `/message/sendMedia/${instancePath()}`,
+      { number: String(number), mediatype: 'image', mimetype, caption, media: base64, fileName },
+      { timeoutMs },
+    );
+    return { id: data?.key?.id || null };
+  } catch (error) {
+    if (isNoWhatsApp(error)) {
+      throw new EvolutionError('Ese número no tiene WhatsApp.', { status: 400, code: 'NO_WHATSAPP', retryable: false });
+    }
+    throw error;
+  }
+}
+
 /** 'open' | 'connecting' | 'close' | 'missing' (instance not created yet). */
 export async function connectionState({ timeoutMs = 6000 } = {}) {
   try {

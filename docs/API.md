@@ -75,7 +75,7 @@ El alta web (`POST /api/auth/setup`) se retiró el 2026-11-16. Cuentas nuevas: `
 ## Panel (requieren sesión)
 
 ### `PUT /api/settings`
-Actualización parcial con cualquiera de: `businessName`, `phone`, `instagramUrl`, `logoUrl` (ruta `/…`, URL `https://…` o `data:image/png|jpeg|webp;base64,…` hasta ~2 MB), `themeColors` (5 hex), `workingHours` (7 días), `services`, `booking` (`windowDays`, `minLeadMinutes`, `maxActivePerPhone`). Responde `{ settings }` completo.
+Actualización parcial con cualquiera de: `businessName`, `phone`, `instagramUrl`, `logoUrl` (ruta `/…`, URL `https://…` o `data:image/png|jpeg|webp;base64,…` hasta ~2 MB), `themeColors` (5 hex), `workingHours` (7 días), `services`, `booking` (`windowDays`, `minLeadMinutes`, `maxActivePerPhone`), `notifications` (ver [WhatsApp](#whatsapp)). Responde `{ settings }` completo.
 
 ### `GET /api/admin/settings`
 Configuración completa (incluye servicios inactivos y motivos de días bloqueados).
@@ -191,3 +191,48 @@ Cuerpo `{ range, refresh? }` → `{ insight: { range, period, model, summary, fi
 - Un periodo sin citas no se analiza: `422 AI_NO_DATA`, sin llamar a Google ni gastar el límite por hora.
 - La espera por Gemini es de 10 s como máximo y nunca pasa del tiempo que le queda a la petición para terminar antes del límite de 15 s de Vercel (se reserva 1 s para guardar y responder).
 - Errores: `503 AI_NOT_CONFIGURED` (falta `GEMINI_API_KEY` en Vercel), `429 AI_QUOTA` (Google agotó la cuota gratuita), `504 AI_TIMEOUT` (la IA no respondió a tiempo), `502 AI_KEY_INVALID` (Google rechazó la clave), `502 AI_MODEL_INVALID` (Google no reconoce `GEMINI_MODEL`), `422 AI_NO_DATA`, `502 AI_BAD_OUTPUT` (respuesta vacía, bloqueada o con otro formato), `502 AI_UNAVAILABLE`, `422 VALIDATION`.
+
+## WhatsApp
+
+Rutas del panel montadas en `/api/admin/whatsapp` (requieren sesión). Las que hablan con Evolution responden `503 WHATSAPP_NOT_CONFIGURED` si faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY`. Detalle del funcionamiento en [`CAMBIOS-WHATSAPP.md`](CAMBIOS-WHATSAPP.md).
+
+### Preferencias (`notifications` en `PUT /api/settings`)
+Actualización parcial con cualquiera de:
+
+| Campo | Valores | Por defecto |
+|---|---|---|
+| `whatsappEnabled`, `confirmations`, `reminders`, `changes` | `true` / `false` | `true` |
+| `reminderMode` | `'eveningBefore'` (la noche anterior) o `'before'` (un rato antes) | `'eveningBefore'` |
+| `reminderTime` | `'16:00'` a `'21:00'`, cada 30 min (modo noche anterior) | `'19:00'` |
+| `reminderMinutes` | `30`, `60`, `90`, `120`, `180`, `360`, `720`, `1440` (modo un rato antes) | `60` |
+| `ticketImage` | `true` / `false`: confirmación y reagendada salen con la imagen del ticket QR | `true` |
+| `templates` | `{ confirmation?, reminder?, rescheduled?, cancelled? }`: texto propio, hasta 1000 caracteres; `''` vuelve al original. Solo cambia los tipos enviados | todos `''` |
+
+Un objeto `notifications` o `templates` vacío → `422`.
+
+### `GET /api/admin/whatsapp`
+`{ configured, instance, connection, prefs, stats, pending, recent }`.
+- `stats.pending` = mensajes que «Enviar todos» mandaría ahora.
+- `pending` (hasta 50, por fecha y hora de la cita) y `recent` (los 30 últimos): cada mensaje trae `kind`, `status`, `uncertain`, `expired`, `sendable`, `withImage`, `attempts`, `lastError`, fechas y `appointment: { date, timeSlot, endTime, serviceName, bookingCode, status, moved }`.
+
+### `GET /api/admin/whatsapp/pending`
+`{ count, enabled }`. No llama a Evolution; lo usa el aviso de Citas cada 60 s.
+
+### `POST /api/admin/whatsapp/send-pending`
+Envía ahora lo pendiente → `{ sent, failed, skipped, remaining }`.
+- Revisa la conexión, encola los recordatorios que ya tocan y revive mensajes vencidos de los últimos 14 días si su cita sigue igual y no ha empezado.
+- Hasta 50 mensajes en 9 s, con 1,5 s entre uno y otro. Si `remaining > 0`, el panel vuelve a llamar.
+- No incluye los «Sin confirmar» (`uncertain`).
+- Errores: `422 WHATSAPP_OFF` (mensajes apagados), `409 WHATSAPP_NOT_CONNECTED`, `429` (más de 120 llamadas en 10 min).
+
+### `POST /api/admin/whatsapp/connect` · `POST /api/admin/whatsapp/logout`
+QR y código para vincular el teléfono · desvincularlo.
+
+### `POST /api/admin/whatsapp/test`
+Cuerpo `{ phone }` → `{ message }`. Máximo 10 pruebas cada 10 min.
+
+### `POST /api/admin/whatsapp/messages/:id/retry`
+Un intento más para un mensaje que falló → `{ message }`.
+
+### `GET /api/cron/whatsapp`
+Trabajo programado: recordatorios y reintentos. Cabecera `Authorization: Bearer <CRON_SECRET>`. Responde `503` si Evolution está dormido o vinculando, para que quien llama reintente.

@@ -30,6 +30,8 @@ const notificationSchema = new Schema(
     // Sent because the salon acted from the panel: not counted toward the per-number cap, which
     // only guards the public routes. Older rows have no flag and still count.
     bySalon: { type: Boolean, default: false },
+    // Went out as the QR ticket image with the text as its caption.
+    withImage: { type: Boolean, default: false },
     providerMessageId: { type: String },
     sentAt: { type: Date },
     lockedUntil: { type: Date },

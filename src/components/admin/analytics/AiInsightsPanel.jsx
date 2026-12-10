@@ -209,7 +209,7 @@ export function AiInsightsPanel({ range, hasData }) {
       id="analisis-ia"
       icon={Sparkles}
       title="Análisis con IA"
-      description={`Un resumen con hallazgos y recomendaciones para el salón, a partir de los números de los últimos ${option.label}.`}
+      description={`Un resumen con hallazgos y recomendaciones para tu negocio, a partir de los números de los últimos ${option.label}.`}
       aside={
         // Without appointments the server refuses to ask the AI (AI_NO_DATA): no button then.
         insight && configured && hasData ? (

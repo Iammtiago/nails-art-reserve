@@ -40,7 +40,7 @@ export default function WhatsAppPage() {
       <PageHeader
         eyebrow="Mensajes automáticos"
         title="WhatsApp"
-        description="Conecta el WhatsApp del salón y tus clientas recibirán solas la confirmación, el recordatorio y los avisos de cambios."
+        description="Conecta el WhatsApp del negocio y tus clientas recibirán solas la confirmación, el recordatorio y los avisos de cambios."
         actions={
           state.data ? (
             <Button variant="secondary" icon={RotateCw} loading={refreshing} onClick={refreshNow}>

@@ -3,7 +3,7 @@
 Aplicación de reservas para **Nails Art**, manicurista independiente (`@nailsart.sc`, San Cristóbal).
 
 - **Portal público `/`:** cabecera fija con **Agendar**, **Cancelar** y **Llamar**; hero con estado en vivo (abierto o cerrado), frase de impacto y, en escritorio, atajo para elegir servicio. La clienta elige servicio → día → hora → escribe nombre y teléfono, y recibe un ticket con **código QR** y **clave de 6 caracteres** que puede guardar en la galería y confirmar por WhatsApp. Debajo: cómo funciona, reglas (salen de Configuración), horario, contacto y preguntas frecuentes. También puede **cancelar** sus citas con su teléfono.
-- **Panel `/admin`:** Citas, Calendario, Escanear código (cámara o clave), Clientes, Configuración (datos, logo, horarios, servicios, reglas y colores) y **Cuentas** (quién entra al panel; todas con acceso completo).
+- **Panel `/admin`:** Citas, Calendario, Escanear código (cámara o clave), Clientes, **WhatsApp** (conexión, «Por enviar» con «Enviar todos», textos propios de cada mensaje y ticket QR como imagen), Configuración (datos, logo, horarios, servicios, reglas, colores y cuándo sale el recordatorio: la noche anterior o un rato antes) y **Cuentas** (quién entra al panel; todas con acceso completo).
 
 Stack: Next.js 16 (App Router) · React 19 · JavaScript · Tailwind CSS 3.4 · Express 5 (API REST modular) · MongoDB + Mongoose 9 · zod 4.
 Un solo proyecto en Vercel: la API Express se monta dentro de Next en `src/pages/api/[...path].js` (en un proyecto Next, Vercel no usa la carpeta raíz `api/`). La misma API corre sola en local con `npm run api`.
@@ -212,5 +212,5 @@ Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa
 - La cámara del escáner necesita `https` (en local funciona en `localhost`).
 - «Guardar en galería»: en iPhone y Android abre el menú de compartir (desde ahí, «Guardar imagen»); en escritorio descarga el PNG.
 - No hay recuperación de contraseña del panel.
-- Los recordatorios por WhatsApp dependen de un servidor de Evolution API aparte y de un trabajo en cron-job.org (cada 10 min). Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md).
+- Los recordatorios por WhatsApp dependen de un servidor de Evolution API aparte y de un trabajo en cron-job.org (cada 10 min). Si ese trabajo no corre, los mensajes esperan en la bandeja hasta que alguien toque «Enviar todos» en el panel. Ver [docs/whatsapp-evolution.md](docs/whatsapp-evolution.md) y [docs/CAMBIOS-WHATSAPP.md](docs/CAMBIOS-WHATSAPP.md).
 - El cuerpo de las peticiones en Vercel está limitado a 4,5 MB; el logo se reduce a 512 px en el navegador antes de subirlo.

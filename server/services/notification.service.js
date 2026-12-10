@@ -12,19 +12,11 @@
 import { APPOINTMENT_STATUS } from '../../shared/constants.js';
 import { whatsappSpellings } from '../../shared/phone.js';
 import { addDays, diffDays, toMinutes } from '../../shared/time.js';
-import {
-  REMINDER_MIN_MINUTES_LEFT,
-  cancelledMessage,
-  confirmationMessage,
-  reminderMessage,
-  rescheduledMessage,
-  testMessage,
-  willGetReminder,
-} from '../../shared/whatsapp-messages.js';
+import { REMINDER_MIN_MINUTES_LEFT, TEMPLATE_MAX_CHARS, reminderLead, renderMessage, testMessage } from '../../shared/whatsapp-messages.js';
 import { env } from '../config/env.js';
 import { currentInstant } from '../lib/clock.js';
 import { AppError, isDuplicateKey, notFound, unprocessable } from '../lib/errors.js';
-import { EvolutionError, connectionState, instanceInfo, sendText, whatsappConfigured } from '../lib/evolution.js';
+import { EvolutionError, connectionState, instanceInfo, sendImage, sendText, whatsappConfigured } from '../lib/evolution.js';
 import { Appointment, Notification } from '../models/index.js';
 import { businessNow, getSettingsDoc, notificationPrefs } from './settings.service.js';
 
@@ -85,21 +77,28 @@ function minutesSinceChange(appointment) {
 }
 
 function buildText(kind, appointment, { settings, prefs, now }) {
-  const common = { businessName: settings.businessName, appointment, appUrl: env().appUrl, prefs };
-  // With the timing, confirmation and change notices promise the reminder only if it will go out.
-  const timing = { minutesLeft: minutesUntil(appointment, now), minutesSinceBooked: minutesSinceChange(appointment) };
-  switch (kind) {
-    case 'confirmation':
-      return confirmationMessage({ ...common, ...timing });
-    case 'reminder':
-      return reminderMessage({ ...common, today: now.date, minutesLeft: timing.minutesLeft });
-    case 'rescheduled':
-      return rescheduledMessage({ ...common, ...timing });
-    case 'cancelled':
-      return cancelledMessage(common);
-    default:
-      throw new Error(`unknown kind ${kind}`);
-  }
+  // Karen's template when she wrote one, otherwise the original text. With the timing, confirmation
+  // and change notices promise the reminder only if it will go out.
+  return renderMessage(kind, {
+    businessName: settings.businessName,
+    appointment,
+    appUrl: env().appUrl,
+    prefs,
+    today: now.date,
+    minutesLeft: minutesUntil(appointment, now),
+    minutesSinceBooked: minutesSinceChange(appointment),
+  });
+}
+
+// The confirmation and the reschedule notice carry her QR ticket (same code, same ticket).
+const TICKET_KINDS = new Set(['confirmation', 'rescheduled']);
+const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
+
+/** The QR ticket to attach, or null (switched off, no QR, or a text too long for a caption). */
+function ticketImageFor(kind, appointment, prefs, text) {
+  if (!TICKET_KINDS.has(kind) || !prefs.ticketImage || text.length > TEMPLATE_MAX_CHARS) return null;
+  const match = PNG_DATA_URL.exec(appointment?.qrDataUrl || '');
+  return match ? { base64: match[1], mimetype: 'image/png', fileName: `ticket-${appointment.bookingCode}.png` } : null;
 }
 
 /** Until when a message is worth sending. */
@@ -109,8 +108,10 @@ function expiryFor(kind, appointment, now) {
   // A reminder with less than REMINDER_MIN_MINUTES_LEFT to go would arrive too late to help. It is
   // sendable through the last whole minute with that much left (deliver checks the exact rule).
   if (kind === 'reminder') return new Date(instant + Math.max(0, left - REMINDER_MIN_MINUTES_LEFT + 1) * 60_000);
-  // Confirmations and change notices: a few hours, never past the appointment start.
-  return new Date(instant + Math.min(6 * HOUR_MS, Math.max(0, left) * 60_000));
+  // Confirmations and change notices: until the appointment starts. One that goes out a day late
+  // still tells her the right day and time (until 2026-12-10 they lasted 6 hours, and a Thursday
+  // confirmation for a Friday appointment died unsent while nothing ran the job).
+  return new Date(instant + Math.max(0, left) * 60_000);
 }
 
 /** One message per appointment event: a reminder or notice for each date and time exists once. */
@@ -188,14 +189,16 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
   if (!claimed) return 'busy';
 
   let { phone, text } = claimed;
+  let image = null;
   // Up to sendText nothing has left this server: if anything here fails (a DB blip), the message
   // is handed back as it was, so the job sends it later instead of leaving it «sending» (which
   // would end as «No sabemos si llegó» and never go out).
   try {
     if (claimed.appointmentId) {
-      const appointment = await Appointment.findById(claimed.appointmentId, { qrDataUrl: 0, occupiedTicks: 0 }).lean();
+      const appointment = await Appointment.findById(claimed.appointmentId, { occupiedTicks: 0 }).lean();
       if (!stillValid(claimed, appointment)) return await skip(claimed, 'La cita cambió antes del envío.');
       const settings = knownSettings || (await getSettingsDoc());
+      const prefs = notificationPrefs(settings);
       const now = businessNow(settings);
       if (claimed.kind === 'reminder' && minutesUntil(appointment, now) < REMINDER_MIN_MINUTES_LEFT) {
         return await skip(claimed, 'Ya era muy tarde para el recordatorio: la cita empezaba en minutos.');
@@ -203,13 +206,15 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
       if (claimed.kind !== 'reminder' && minutesUntil(appointment, now) <= 0) {
         return await skip(claimed, 'La cita ya había empezado: el aviso ya no servía.');
       }
-      if (rebuildable(claimed, appointment)) text = buildText(claimed.kind, appointment, { settings, prefs: notificationPrefs(settings), now });
+      if (rebuildable(claimed, appointment)) text = buildText(claimed.kind, appointment, { settings, prefs, now });
       // The panel may have corrected her number: never send it to the old one.
       phone = appointment.clientPhone || phone;
       const clientName = appointment.clientName || claimed.clientName;
-      if (text !== claimed.text || phone !== claimed.phone || clientName !== claimed.clientName) {
+      image = ticketImageFor(claimed.kind, appointment, prefs, text);
+      const withImage = Boolean(image);
+      if (text !== claimed.text || phone !== claimed.phone || clientName !== claimed.clientName || withImage !== Boolean(claimed.withImage)) {
         // The panel shows what was really sent, and to whom.
-        await Notification.updateOne({ _id: claimed._id }, { $set: { text, phone, clientName } });
+        await Notification.updateOne({ _id: claimed._id }, { $set: { text, phone, clientName, withImage } });
       }
     }
   } catch (error) {
@@ -231,7 +236,9 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
 
   let providerId = null;
   try {
-    ({ id: providerId } = await sendText(phone, text, { timeoutMs: wait }));
+    ({ id: providerId } = image
+      ? await sendImage(phone, { ...image, caption: text }, { timeoutMs: wait })
+      : await sendText(phone, text, { timeoutMs: wait }));
   } catch (error) {
     // Timed out after it left: it may have arrived. Never resent by itself, only with «Reintentar»
     // (the uncertain flag keeps the job away; attempts stays the real count of sends).
@@ -391,8 +398,8 @@ async function noticeWithheld(appointment) {
 
 /** Confirmed appointments starting soon that still need their reminder; queues them. */
 async function queueDueReminders({ settings, prefs, now }) {
-  const window = prefs.reminderMinutes;
-  const dates = window + now.minutes >= 1440 ? [now.date, addDays(now.date, 1)] : [now.date];
+  // The evening mode reminds up to ~32 h ahead (the evening before a late appointment).
+  const dates = [now.date, addDays(now.date, 1), addDays(now.date, 2)];
   const candidates = await Appointment.find(
     { kind: { $ne: 'block' }, status: APPOINTMENT_STATUS.CONFIRMED, date: { $in: dates } },
     { qrDataUrl: 0, occupiedTicks: 0 },
@@ -401,9 +408,9 @@ async function queueDueReminders({ settings, prefs, now }) {
   for (const appointment of candidates) {
     if (!appointment.clientPhone) continue;
     const left = minutesUntil(appointment, now);
-    if (left > window) continue;
     // Same rule the confirmation used to promise it (too late, or booked too close to the start).
-    if (!willGetReminder({ minutesLeft: left, minutesSinceBooked: minutesSinceChange(appointment), prefs })) continue;
+    const lead = reminderLead({ minutesLeft: left, minutesSinceBooked: minutesSinceChange(appointment), timeSlot: appointment.timeSlot, prefs });
+    if (lead === null || left > lead) continue;
     // Her confirmation (or the notice of her last move) was withheld by the cap: e.g. a burst of
     // bookings aimed at one number. Its reminder is withheld too, or the flood would only be late.
     if (await noticeWithheld(appointment)) {
@@ -451,19 +458,35 @@ export async function runWhatsAppJob({ startedAt = currentInstant().getTime() } 
   const result = { ok: true, connection, remindersQueued, sent: 0, failed: 0, skipped: 0, expired: 0 };
   // With WhatsApp down every send would only burn an attempt: keep them for the next run.
   if (connection !== 'open' && connection !== 'unknown') return result;
+  Object.assign(result, await drainOutbox({ deadline, settings, instant }));
+  return result;
+}
 
-  const due = await Notification.find(
-    { attempts: { $lt: MAX_ATTEMPTS }, expiresAt: { $gt: instant }, status: { $in: ['pending', 'failed'] }, uncertain: { $ne: true } },
-    { _id: 1, kind: 1 },
-  )
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Sends what is due before `deadline`: notices first, then reminders, in expiry order.
+ * `gapMs`: pause between sends (the panel's «Enviar todos» does not fire a burst from the
+ * business number, which WhatsApp may punish).
+ */
+async function drainOutbox({ deadline, settings, instant = currentInstant(), limit = MAX_PER_RUN, gapMs = 0 }) {
+  const remaining = () => deadline - currentInstant().getTime();
+  const counts = { sent: 0, failed: 0, skipped: 0 };
+  const due = await Notification.find({ ...sendableQuery(settings), expiresAt: { $gt: instant } }, { _id: 1, kind: 1 })
     .sort({ expiresAt: 1 })
-    .limit(MAX_PER_RUN)
+    .limit(limit)
     .lean();
   // Notices before reminders, so after an outage her confirmation never arrives after the
   // reminder (the sort is stable: expiry order holds inside each group).
   due.sort((a, b) => (a.kind === 'reminder') - (b.kind === 'reminder'));
 
+  let first = true;
   for (const { _id } of due) {
+    if (!first && gapMs) {
+      if (remaining() < gapMs + MIN_TIME_TO_SEND_MS) break;
+      await sleep(gapMs);
+    }
+    first = false;
     const left = remaining();
     // Too little time to send and record it before the function limit: the next run takes it.
     if (left < MIN_TIME_TO_SEND_MS) break;
@@ -477,14 +500,127 @@ export async function runWhatsAppJob({ startedAt = currentInstant().getTime() } 
     }
     if (outcome === 'later') break;
     const counter = outcome === 'uncertain' || outcome === 'gave_up' ? 'failed' : outcome;
-    if (counter in result) result[counter] += 1;
+    if (counter in counts) counts[counter] += 1;
   }
-  return result;
+  return counts;
+}
+
+// ---------- «Enviar todos los pendientes» ----------
+
+// What may still go out by itself or with «Enviar todos»: never an uncertain one (only «Reintentar»,
+// after checking the chat), never one out of attempts, never a test.
+const SENDABLE = {
+  status: { $in: ['pending', 'failed'] },
+  uncertain: { $ne: true },
+  attempts: { $lt: MAX_ATTEMPTS },
+  kind: { $ne: 'test' },
+};
+// Switch in «Mensajes automáticos» for each kind.
+const KIND_SWITCH = { confirmation: 'confirmations', reminder: 'reminders', rescheduled: 'changes', cancelled: 'changes' };
+
+/** SENDABLE minus the kinds Karen switched off after they were queued: those never go out. */
+function sendableQuery(settings) {
+  const prefs = notificationPrefs(settings);
+  const on = Object.keys(KIND_SWITCH).filter((kind) => prefs[KIND_SWITCH[kind]] !== false);
+  return { ...SENDABLE, kind: { $in: on } };
+}
+// Expired messages younger than this are looked at again: their appointment may still be ahead.
+const REVIVE_WINDOW_MS = 14 * 24 * HOUR_MS;
+const SEND_GAP_MS = 1_500;
+
+/**
+ * Messages that can go out now: those still in time, plus «revivable» ones, expired under the old
+ * 6-hour rule (or while nothing ran the job) whose appointment is still ahead and unchanged.
+ * @returns {Promise<{ live: object[], revivable: object[] }>} revivable rows carry their appointment
+ */
+async function sendableMessages(settings) {
+  const instant = currentInstant();
+  const fields = { _id: 1, kind: 1, key: 1, appointmentId: 1, appointmentDate: 1, appointmentTime: 1, expiresAt: 1 };
+  const query = sendableQuery(settings);
+  const [live, stale] = await Promise.all([
+    Notification.find({ ...query, expiresAt: { $gt: instant } }, fields).lean(),
+    Notification.find(
+      { ...query, expiresAt: { $lte: instant }, createdAt: { $gte: new Date(instant.getTime() - REVIVE_WINDOW_MS) } },
+      fields,
+    ).lean(),
+  ]);
+  if (!stale.length) return { live, revivable: [] };
+  const appointments = await Appointment.find(
+    { _id: { $in: stale.map((n) => n.appointmentId).filter(Boolean) } },
+    { qrDataUrl: 0, occupiedTicks: 0 },
+  ).lean();
+  const byId = new Map(appointments.map((a) => [String(a._id), a]));
+  const now = businessNow(settings);
+  const revivable = [];
+  for (const n of stale) {
+    const appointment = byId.get(String(n.appointmentId));
+    if (!stillValid(n, appointment) || !rebuildable(n, appointment)) continue;
+    const left = minutesUntil(appointment, now);
+    if (n.kind === 'reminder' ? left < REMINDER_MIN_MINUTES_LEFT : left <= 0) continue;
+    revivable.push({ ...n, appointment });
+  }
+  return { live, revivable };
+}
+
+/** How many messages «Enviar todos» would send (no call to WhatsApp: fast enough for any page). */
+export async function pendingSummary() {
+  const settings = await getSettingsDoc();
+  const prefs = notificationPrefs(settings);
+  const { live, revivable } = await sendableMessages(settings);
+  return { count: live.length + revivable.length, enabled: whatsappConfigured() && prefs.whatsappEnabled };
+}
+
+/**
+ * «Enviar todos los pendientes» from the panel: queues due reminders, gives revivable messages a new
+ * deadline and sends as many as fit before the function limit, with a pause between sends. The
+ * panel calls again while `remaining` > 0.
+ * @param {{ startedAt?: number, budgetMs?: number, gapMs?: number }} [options] budgetMs: time from
+ *   startedAt to the last send (the panel route counts from when it runs, after the login and the
+ *   database, so it asks for less than the job)
+ * @returns {Promise<{ sent: number, failed: number, skipped: number, remaining: number }>}
+ */
+export async function sendPendingNow({ startedAt = currentInstant().getTime(), budgetMs = RUN_DEADLINE_MS, gapMs = env().isTest ? 0 : SEND_GAP_MS } = {}) {
+  const deadline = startedAt + budgetMs;
+  if (!whatsappConfigured()) {
+    throw new AppError(503, 'WhatsApp todavía no está conectado al servidor.', { code: 'WHATSAPP_NOT_CONFIGURED' });
+  }
+  const settings = await getSettingsDoc();
+  const prefs = notificationPrefs(settings);
+  if (!prefs.whatsappEnabled) {
+    throw unprocessable('Los mensajes automáticos están apagados. Enciende «Enviar mensajes por WhatsApp» para enviarlos.', 'WHATSAPP_OFF');
+  }
+  let connection;
+  try {
+    connection = await connectionState({ timeoutMs: 6_000 });
+  } catch {
+    connection = 'unreachable';
+  }
+  if (connection !== 'open') {
+    throw new AppError(409, 'WhatsApp no está conectado ahora mismo. Revisa la conexión y vuelve a intentarlo.', {
+      code: 'WHATSAPP_NOT_CONNECTED',
+    });
+  }
+
+  const now = businessNow(settings);
+  if (prefs.reminders) await queueDueReminders({ settings, prefs, now });
+  await settleInterrupted(currentInstant());
+  const { revivable } = await sendableMessages(settings);
+  for (const n of revivable) {
+    await Notification.updateOne({ _id: n._id, status: { $in: ['pending', 'failed'] } }, { $set: { expiresAt: expiryFor(n.kind, n.appointment, now) } });
+  }
+  const counts = await drainOutbox({ deadline, settings, limit: 50, gapMs });
+  const left = await sendableMessages(settings);
+  return { ...counts, remaining: left.live.length + left.revivable.length };
 }
 
 // ---------- panel ----------
 
-export function serializeNotification(n) {
+/**
+ * One message for the panel. `appointment`: its appointment as it is now (for the card details);
+ * `sendable`: «Enviar todos» would send it.
+ */
+export function serializeNotification(n, { appointment, sendable } = {}) {
+  const waiting = n.status === 'pending' || (n.status === 'failed' && !n.uncertain);
   return {
     id: String(n._id),
     kind: n.kind,
@@ -495,10 +631,39 @@ export function serializeNotification(n) {
     lastError: n.lastError || '',
     // It may or may not have arrived (timeout or interrupted send): check the chat before «Reintentar».
     uncertain: n.status === 'failed' && Boolean(n.uncertain),
+    // Never went out and never will by itself: its moment passed (e.g. the appointment already started).
+    expired: waiting && sendable === false && new Date(n.expiresAt) <= currentInstant(),
+    sendable: Boolean(sendable),
+    withImage: Boolean(n.withImage),
     sentAt: n.sentAt || null,
     createdAt: n.createdAt,
     text: n.text,
+    // What the card shows without opening the message: the appointment as the text describes it,
+    // and its state now (it may have been cancelled or moved since).
+    appointment: n.appointmentId
+      ? {
+          date: n.appointmentDate || appointment?.date || null,
+          timeSlot: n.appointmentTime || appointment?.timeSlot || null,
+          endTime: appointment?.endTime || null,
+          serviceName: appointment?.serviceName || '',
+          bookingCode: appointment?.bookingCode || '',
+          status: appointment?.status || null,
+          moved: Boolean(appointment && n.kind !== 'cancelled' && (appointment.date !== n.appointmentDate || appointment.timeSlot !== n.appointmentTime)),
+        }
+      : null,
   };
+}
+
+/** Panel rows with their appointment details and whether «Enviar todos» would send them. */
+async function serializeForPanel(rows, sendableIds) {
+  const ids = [...new Set(rows.map((n) => n.appointmentId).filter(Boolean).map(String))];
+  const appointments = ids.length
+    ? await Appointment.find({ _id: { $in: ids } }, { date: 1, timeSlot: 1, endTime: 1, serviceName: 1, bookingCode: 1, status: 1 }).lean()
+    : [];
+  const byId = new Map(appointments.map((a) => [String(a._id), a]));
+  return rows.map((n) =>
+    serializeNotification(n, { appointment: byId.get(String(n.appointmentId)), sendable: sendableIds.has(String(n._id)) }),
+  );
 }
 
 /** Status, preferences, counters and the latest messages for the «WhatsApp» section. */
@@ -519,19 +684,25 @@ export async function whatsappOverview() {
     }
   }
   const since = new Date(currentInstant().getTime() - 24 * HOUR_MS);
-  const [recent, sent24h, failed24h, pending] = await Promise.all([
+  const [recent, sent24h, failed24h, { live, revivable }] = await Promise.all([
     Notification.find({}).sort({ createdAt: -1 }).limit(30).lean(),
     Notification.countDocuments({ status: 'sent', sentAt: { $gte: since } }),
     Notification.countDocuments({ status: 'failed', updatedAt: { $gte: since } }),
-    Notification.countDocuments({ status: { $in: ['pending', 'sending'] }, expiresAt: { $gt: currentInstant() } }),
+    sendableMessages(settings),
   ]);
+  const sendableIds = new Set([...live, ...revivable].map((n) => String(n._id)));
+  // Everything «Enviar todos» would send, also those older than the last 30 (soonest first).
+  const pendingRows = sendableIds.size
+    ? await Notification.find({ _id: { $in: [...sendableIds] } }).sort({ appointmentDate: 1, appointmentTime: 1 }).limit(50).lean()
+    : [];
   return {
     configured,
     instance,
     connection,
     prefs: notificationPrefs(settings),
-    stats: { sent24h, failed24h, pending },
-    recent: recent.map(serializeNotification),
+    stats: { sent24h, failed24h, pending: sendableIds.size },
+    pending: await serializeForPanel(pendingRows, sendableIds),
+    recent: await serializeForPanel(recent, sendableIds),
   };
 }
 
@@ -573,5 +744,6 @@ export async function retryNotification(id) {
   // the retries it has left.
   await Notification.updateOne({ _id: id }, { $set: { attempts: Math.min(existing.attempts, MAX_ATTEMPTS - 1) } });
   await deliver(id, { manual: true });
-  return serializeNotification(await Notification.findById(id).lean());
+  const [message] = await serializeForPanel([await Notification.findById(id).lean()], new Set());
+  return message;
 }

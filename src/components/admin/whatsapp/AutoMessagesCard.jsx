@@ -1,35 +1,13 @@
 'use client';
 
-import { CheckCircle2, Info, Zap } from 'lucide-react';
-import { REMINDER_MINUTES_OPTIONS, humanizeMinutes } from '@shared/whatsapp-messages.js';
+import { Info, Zap } from 'lucide-react';
 import { ConfigCard } from '@/components/admin/config/ConfigCard';
 import { Toggle } from '@/components/ui/Controls';
-import { Field, Select } from '@/components/ui/Field';
-import { Spinner } from '@/components/ui/Spinner';
-
-function SaveStatus({ status }) {
-  return (
-    <p aria-live="polite" className="flex min-h-[20px] items-center gap-1.5 text-xs font-medium text-ink-3">
-      {status === 'saving' ? (
-        <>
-          <Spinner className="h-3.5 w-3.5" />
-          Guardando…
-        </>
-      ) : status === 'saved' ? (
-        <>
-          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-success" />
-          Cambios guardados
-        </>
-      ) : null}
-    </p>
-  );
-}
+import { ReminderTiming, SaveStatus } from './ReminderTiming';
 
 /** Which automatic messages go out. Every switch saves on its own. */
 export function AutoMessagesCard({ prefs, onChange, saveStatus, connected, delay, className = '' }) {
   const master = prefs.whatsappEnabled;
-  const minutes = Number(prefs.reminderMinutes);
-  const known = REMINDER_MINUTES_OPTIONS.includes(minutes);
 
   return (
     <ConfigCard
@@ -67,24 +45,15 @@ export function AutoMessagesCard({ prefs, onChange, saveStatus, connected, delay
               label="Recordatorio antes de la cita"
               description="Un aviso para que no se le olvide."
             />
-            <Field label="¿Cuánto antes?" className="sm:max-w-xs">
-              {(p) => (
-                <Select
-                  {...p}
-                  value={minutes}
-                  disabled={!master || !prefs.reminders}
-                  onChange={(event) => onChange('reminderMinutes', Number(event.target.value))}
-                >
-                  {known || !Number.isFinite(minutes) ? null : <option value={minutes}>{humanizeMinutes(minutes)} antes</option>}
-                  {REMINDER_MINUTES_OPTIONS.map((value) => (
-                    <option key={value} value={value}>
-                      {humanizeMinutes(value)} antes
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
+            <ReminderTiming prefs={prefs} onChange={onChange} disabled={!master || !prefs.reminders} />
           </div>
+          <Toggle
+            checked={prefs.ticketImage}
+            onChange={(value) => onChange('ticketImage', value)}
+            disabled={!master}
+            label="Enviar el ticket QR como imagen"
+            description="La confirmación y el aviso de cambio llevan la imagen del QR, para que lo muestre al llegar."
+          />
           <Toggle
             checked={prefs.changes}
             onChange={(value) => onChange('changes', value)}

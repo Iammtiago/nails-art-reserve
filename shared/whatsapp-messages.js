@@ -57,9 +57,11 @@ export const REMINDER_NOTICE_MARGIN = 30;
  * @param {number} [p.minutesSinceBooked] minutes since she booked (or last moved) it
  * @param {string} [p.timeSlot] start time 'HH:mm' (needed for the evening mode)
  * @param {{reminders:boolean, reminderMode?:string, reminderTime?:string, reminderMinutes:number}} p.prefs
+ * @param {boolean} [p.toldAtBooking] her confirmation (or the notice of her last move) went out
+ *   when she booked: the texts themselves are that notice; the job checks it was really sent
  * @returns {number|null}
  */
-export function reminderLead({ minutesLeft, minutesSinceBooked = 0, timeSlot, prefs }) {
+export function reminderLead({ minutesLeft, minutesSinceBooked = 0, timeSlot, prefs, toldAtBooking = false }) {
   if (!prefs?.reminders || minutesLeft < REMINDER_MIN_MINUTES_LEFT) return null;
   // Notice she had: from booking (or the last move) to the start. It does not change as time passes.
   const notice = minutesLeft + Math.max(0, minutesSinceBooked);
@@ -71,6 +73,10 @@ export function reminderLead({ minutesLeft, minutesSinceBooked = 0, timeSlot, pr
   // From the evening before at reminderTime to the start.
   const evening = 1440 - toMinutes(prefs.reminderTime || DEFAULT_NOTIFICATIONS.reminderTime) + start;
   if (fits(evening)) return evening;
+  // She booked (or moved) it the day before, after the evening reminder, and the confirmation (or
+  // the change notice) reached her then: that was her «noche anterior». Nothing more on the day
+  // itself (Tiago, 2026-12-11). Without that message she still gets the reminder below.
+  if (toldAtBooking && notice > start) return null;
   // The evening was already past (or too close) when she booked: a reminder a little before, but
   // never in the small hours.
   const fallback = EVENING_FALLBACK_MINUTES;
@@ -98,7 +104,9 @@ export function reminderWhen(prefs, lead) {
 function promisedReminder(prefs, minutesLeft, minutesSinceBooked, timeSlot) {
   if (!prefs?.reminders) return '';
   if (minutesLeft === undefined || minutesLeft === null) return reminderWhen(prefs, null);
-  const lead = reminderLead({ minutesLeft, minutesSinceBooked, timeSlot, prefs });
+  // Only the confirmation and the change notice promise a reminder: they are the message she gets
+  // when she books, so the job will find them sent.
+  const lead = reminderLead({ minutesLeft, minutesSinceBooked, timeSlot, prefs, toldAtBooking: true });
   // Sent late (e.g. after an outage): the moment of the reminder may already be past.
   return lead !== null && minutesLeft > lead ? reminderWhen(prefs, lead) : '';
 }

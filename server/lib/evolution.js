@@ -214,6 +214,17 @@ export async function connectInstance() {
   return { state: 'connecting', ...qrFrom(data) };
 }
 
+/**
+ * Asks a dropped instance to connect again with the session Evolution keeps in its database: no QR
+ * when the phone is still linked (a QR, ignored here, when it is not).
+ * Evolution answers with the QR fields either way (it waits ~2 s inside), so the state is read again.
+ * @returns {Promise<string>} the state after the try ('open' when it is back)
+ */
+export async function reconnectInstance({ timeoutMs = 6000 } = {}) {
+  await call('GET', `/instance/connect/${instancePath()}`, undefined, { timeoutMs });
+  return connectionState({ timeoutMs: 2500 });
+}
+
 export async function logoutInstance() {
   await call('DELETE', `/instance/logout/${instancePath()}`);
   return { state: 'close' };

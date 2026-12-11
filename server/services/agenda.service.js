@@ -19,14 +19,14 @@ import { z } from 'zod';
 import { APPOINTMENT_STATUS } from '../../shared/constants.js';
 import { formatDateLong, formatTime } from '../../shared/format.js';
 import { formatPhone, whatsappSpellings } from '../../shared/phone.js';
-import { addDays } from '../../shared/time.js';
+import { addDays, toMinutes } from '../../shared/time.js';
 import { env } from '../config/env.js';
 import { currentInstant } from '../lib/clock.js';
-import { evolutionConfig, instanceInfo, setWebhook, whatsappConfigured } from '../lib/evolution.js';
+import { connectionState, evolutionConfig, instanceInfo, setWebhook, whatsappConfigured } from '../lib/evolution.js';
 import { isDuplicateKey } from '../lib/errors.js';
 import { Appointment, InboundMessage, Notification, Settings } from '../models/index.js';
 import { GEMINI_API_REVISION, GEMINI_URL, geminiConfig, outputText } from './insights.service.js';
-import { deliverNotification } from './notification.service.js';
+import { deliverNotification, minutesSinceChange, minutesUntil, reminderLeadFor } from './notification.service.js';
 import { businessNow, getSettingsDoc, notificationPrefs } from './settings.service.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -36,6 +36,8 @@ const RUN_DEADLINE_MS = 13_000;
 const SEND_RESERVE_MS = 6_000;
 const GEMINI_MAX_WAIT_MS = 6_000;
 const GEMINI_MIN_WAIT_MS = 1_500;
+// Long enough for an awake Evolution, short enough to leave Gemini and the send their time.
+const CONNECTION_CHECK_MS = 3_000;
 // Below this confidence the AI's answer is not trusted: the salon checks.
 export const MIN_CONFIDENCE = 0.8;
 // Replies older than this before the appointment are not about this appointment.
@@ -166,6 +168,15 @@ const REASONS = {
   cancel: 'quiere cancelar',
   reschedule: 'quiere reagendar',
   ai_down: 'no se pudo leer su respuesta',
+  booked_last_night: 'reservó anoche',
+  booked_today: 'reservó hoy',
+  moved_last_night: 'cambió su cita anoche',
+  moved_today: 'cambió su cita hoy',
+  moved_by_salon: 'la moviste tú',
+  reminder_missing: 'el recordatorio no salió',
+  reminder_unsure: 'quizá no le llegó el recordatorio',
+  reminder_later: 'su recordatorio sale más tarde',
+  not_asked: 'recordatorios apagados',
 };
 
 const SYSTEM_INSTRUCTION = [
@@ -241,15 +252,44 @@ export function decide(answer) {
   return { status: 'review', reason: REASONS.doubt };
 }
 
-/** When her reminder went out (replies before it are about something else), else 36 h back. */
-async function repliesSince(appointment) {
-  const reminder = await Notification.findOne(
-    { appointmentId: appointment._id, kind: 'reminder', status: 'sent', appointmentDate: appointment.date, appointmentTime: appointment.timeSlot },
-    { sentAt: 1 },
+/** Her reminder for this date and time: sent, or uncertain (it may have reached her). */
+function sentReminder(appointment) {
+  return Notification.findOne(
+    {
+      appointmentId: appointment._id,
+      kind: 'reminder',
+      appointmentDate: appointment.date,
+      appointmentTime: appointment.timeSlot,
+      $or: [{ status: 'sent' }, { uncertain: true }],
+    },
+    { sentAt: 1, status: 1, uncertain: 1 },
   )
     .sort({ sentAt: -1 })
     .lean();
-  return reminder?.sentAt || new Date(currentInstant().getTime() - REPLY_WINDOW_MS);
+}
+
+/**
+ * She did not write. «No respondió» only when she was really asked:
+ * - she booked (or moved) it after the evening reminder, or earlier today: no reminder was meant
+ *   for her yet (her confirmation was it, Tiago 2026-12-11). Confirmed, with the reason in sight;
+ *   a move the salon made stays for the salon to look at;
+ * - a reminder that was due but never went out (WhatsApp down), or one that may not have arrived,
+ *   or one that comes later today («un rato antes» mode): for the salon to look at.
+ */
+async function quietState(appointment, { reminder, prefs, now }) {
+  if (reminder?.uncertain && reminder.status !== 'sent') return { status: 'review', reason: REASONS.reminder_unsure };
+  if (reminder) return { status: 'no_reply', reason: REASONS.no_reply };
+  if (!prefs.reminders) return { status: 'review', reason: REASONS.not_asked };
+  const left = minutesUntil(appointment, now);
+  const lead = await reminderLeadFor(appointment, prefs, now);
+  // In the evening mode a reminder still to come today is the 2-hours-before one: same-day booking.
+  const fresh = lead === null || (prefs.reminderMode === 'eveningBefore' && left > lead);
+  if (!fresh) return { status: 'review', reason: left > lead ? REASONS.reminder_later : REASONS.reminder_missing };
+  if (appointment.rescheduledAt && appointment.rescheduledBy === 'admin') return { status: 'review', reason: REASONS.moved_by_salon };
+  // Notice from booking to the start longer than the start's time of day: it was the day before.
+  const lastNight = left + minutesSinceChange(appointment) > toMinutes(appointment.timeSlot);
+  const key = `${appointment.rescheduledAt ? 'moved' : 'booked'}_${lastNight ? 'last_night' : 'today'}`;
+  return { status: 'confirmed', reason: REASONS[key] };
 }
 
 /**
@@ -257,7 +297,10 @@ async function repliesSince(appointment) {
  * (by: 'salon') is never overwritten, and a state the job already decided today is reused, so
  * running the job twice does not call Gemini twice.
  */
-export async function reconfirmDay({ date, deadline }) {
+export async function reconfirmDay({ date, deadline, settings: knownSettings }) {
+  const settings = knownSettings || (await getSettingsDoc());
+  const prefs = notificationPrefs(settings);
+  const now = businessNow(settings);
   const appointments = await Appointment.find(
     { kind: { $ne: 'block' }, status: APPOINTMENT_STATUS.CONFIRMED, date },
     { qrDataUrl: 0, occupiedTicks: 0 },
@@ -273,11 +316,14 @@ export async function reconfirmDay({ date, deadline }) {
       decided.set(String(a._id), { status: r.status, reason: r.reason || '', reply: r.reply || '', by: r.by, keep: true });
       continue;
     }
-    const replies = await InboundMessage.find({ appointmentId: a._id, receivedAt: { $gte: await repliesSince(a) } })
+    // Replies before her reminder are about something else; without one, the last 36 h.
+    const reminder = await sentReminder(a);
+    const since = reminder?.sentAt || new Date(today - REPLY_WINDOW_MS);
+    const replies = await InboundMessage.find({ appointmentId: a._id, receivedAt: { $gte: since } })
       .sort({ receivedAt: 1 })
       .lean();
     if (!replies.length) {
-      decided.set(String(a._id), { status: 'no_reply', reason: REASONS.no_reply, reply: '', by: 'job' });
+      decided.set(String(a._id), { ...(await quietState(a, { reminder, prefs, now })), reply: '', by: 'job' });
       continue;
     }
     const text = replies.map((m) => m.text).filter(Boolean).join(' / ').slice(0, AI_TEXT_PER_CLIENT);
@@ -330,7 +376,8 @@ export function agendaText({ date, rows, appUrl = '' }) {
   if (!rows.length) return `${title}\n\nHoy no tienes citas. ¡Disfruta el día! 🌸`;
   const line = (r) => {
     const a = r.appointment;
-    const reason = NEEDS_LOOK.has(r.status) && r.reason ? ` _(${r.reason})_` : '';
+    // Confirmed ones only carry a reason when the job inferred it («reservó anoche»).
+    const reason = r.reason ? ` _(${r.reason})_` : '';
     return `• ${formatTime(a.timeSlot)} · ${a.clientName} · ${formatPhone(a.clientPhone)}${reason}`;
   };
   const check = rows.filter((r) => NEEDS_LOOK.has(r.status));
@@ -376,15 +423,29 @@ export async function runAgendaJob({ startedAt = currentInstant().getTime() } = 
     return { ok: true, skipped: 'already_sent', date };
   }
 
-  const rows = await reconfirmDay({ date, deadline });
-  const text = agendaText({ date, rows, appUrl: env().appUrl });
-  const phone = await selfNumber(settings);
+  // First a look at WhatsApp, which also wakes a sleeping free host. Sending into a host that is
+  // still booting would time out and end «uncertain», and an uncertain agenda is never retried:
+  // with WhatsApp not ready the run answers 503 and the next one (6:10, 6:20…) sends it.
+  // Nothing is decided in a run that will not send: the reminders and replies held back by the
+  // same outage may still arrive, and decisions are reused for 12 h.
+  let connection;
+  try {
+    connection = await connectionState({ timeoutMs: CONNECTION_CHECK_MS });
+  } catch (error) {
+    connection = 'unreachable';
+    console.error('[agenda] connection check failed', error?.message);
+  }
+  if (connection !== 'open' && connection !== 'unknown') return { ok: false, connection, date };
+
+  const rows = await reconfirmDay({ date, deadline, settings });
   const summary = {
     date,
     appointments: rows.length,
     confirmed: rows.filter((r) => r.status === 'confirmed').length,
     toCheck: rows.filter((r) => NEEDS_LOOK.has(r.status)).length,
   };
+  const text = agendaText({ date, rows, appUrl: env().appUrl });
+  const phone = await selfNumber(settings);
   if (!/^\d{8,15}$/.test(phone)) return { ok: false, error: 'no_self_number', ...summary };
 
   let id = already?._id;

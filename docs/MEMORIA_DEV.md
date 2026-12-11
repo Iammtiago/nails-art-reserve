@@ -271,6 +271,21 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ## 13. Registro de cambios lógicos
 
+### 2026-12-11 · Sin recordatorio el mismo día si reservó anoche; WhatsApp vigilado (rama `fix/evolution-y-recordatorio`)
+- Qué cambió:
+  - Con el modo «noche anterior», quien reserva el día antes, después de la hora del recordatorio, ya no recibe el «2 horas antes» el día de la cita si su confirmación (o el aviso del cambio) le llegó esa noche. A las 6:00 cuenta como confirmada («reservó anoche»).
+  - «No respondió» solo sale si de verdad le llegó el recordatorio. Si no salió, queda por revisar.
+  - La agenda de las 6:00 mira la conexión antes de enviar y se reintenta a las 6:10, 6:20 y 6:30.
+  - Nuevo `/api/cron/whatsapp-health`: 503 la primera hora en que WhatsApp no está abierto (luego 200 con `ok:false`, para que cron-job.org no lo apague) y reconexión sola de una sesión caída.
+- Por qué: orden de Tiago: si la confirmación le llegó anoche, no mandarle otro mensaje el mismo día; que WhatsApp esté conectado siempre y que alguien se entere si se cae.
+- Regla para otros sistemas:
+  - Un trabajo que envía a un servidor que puede estar dormido mira la conexión antes. Un envío que vence por tiempo queda «sin confirmar» y nunca se reintenta solo.
+  - Un estado «no respondió» exige que se haya preguntado.
+  - El chequeo de salud va aparte de los trabajos que hacen el trabajo: si cron-job.org lo desactiva por fallar, no se pierde nada.
+- Archivos: `shared/whatsapp-messages.js` (`reminderLead`), `server/services/agenda.service.js` (`quietState`, `runAgendaJob`), `server/services/whatsapp-health.service.js`, `server/lib/evolution.js` (`reconnectInstance`), `server/models/Settings.js` (`whatsappReconnectAt`).
+- Pruebas: `server/test/agenda.test.js` (5 nuevas) y `booked the evening before…` en `server/test/whatsapp.test.js`.
+- Trampa: en las pruebas, `createdAt` de Mongoose usa el reloj real, no `setFixedInstant`. Hay que retrocederlo con `Appointment.collection.updateMany`, o el aviso parece de 0 minutos.
+
 ### 2026-12-11 · Reconfirmación por WhatsApp y «Agenda de hoy» a las 6:00 (rama `feat/agenda-y-galeria`)
 - Qué cambió: el recordatorio de la noche anterior pide reconfirmar con sus palabras. Un webhook de Evolution guarda las respuestas de números con cita hoy o mañana. A las 6:00, `/api/cron/agenda` las lee con Gemini y guarda `appointment.reconfirmation`; luego manda la agenda del día al chat propio del WhatsApp vinculado. El panel muestra el estado y tiene «Ya confirmó».
 - Por qué: orden de Tiago: que Karen no revise chat por chat; temprano sabe quién viene y a quién escribirle.

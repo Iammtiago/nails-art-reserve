@@ -5,6 +5,7 @@ import { currentInstant } from '../lib/clock.js';
 import { AppError } from '../lib/errors.js';
 import { ensureWebhook, runAgendaJob } from '../services/agenda.service.js';
 import { runWhatsAppJob } from '../services/notification.service.js';
+import { checkWhatsAppHealth } from '../services/whatsapp-health.service.js';
 
 export const jobsRouter = Router();
 
@@ -44,6 +45,14 @@ jobsRouter.get('/whatsapp', requireCronSecret, async (req, res) => {
     result.webhook = await ensureWebhook({ timeoutMs: 2_500 });
   }
   res.status(NOT_READY.has(result.connection) ? 503 : 200).json(result);
+});
+
+// GET /api/cron/whatsapp-health — every 5 minutes: 503 (the first hour of an outage) while WhatsApp is not open,
+// so cron-job.org emails about it. Also keeps Evolution awake and reconnects a dropped session.
+jobsRouter.get('/whatsapp-health', requireCronSecret, async (_req, res) => {
+  const result = await checkWhatsAppHealth();
+  // Down for more than an hour: 200 with ok:false (the email already went out; see ALERT_FOR_MS).
+  res.status(result.ok || !result.alert ? 200 : 503).json(result);
 });
 
 // GET /api/cron/agenda — every day at 6:00 (Caracas): reads who reconfirmed (Gemini) and sends

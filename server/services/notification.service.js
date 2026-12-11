@@ -284,7 +284,7 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
 }
 
 /** deliver for other jobs (the 6:00 agenda): same claim, send and record. */
-export { deliver as deliverNotification };
+export { deliver as deliverNotification, minutesSinceChange, minutesUntil, reminderLeadFor };
 
 /**
  * A run killed in the middle of a send (function time limit) leaves its message «sending» with an
@@ -413,6 +413,36 @@ async function noticeWithheld(appointment) {
 }
 
 /** Confirmed appointments starting soon that still need their reminder; queues them. */
+/** Did the confirmation (or the notice of her last move) for this date and time reach her? */
+function toldWhenBooked(appointment) {
+  return Notification.exists({
+    appointmentId: appointment._id,
+    kind: { $in: ['confirmation', 'rescheduled'] },
+    status: 'sent',
+    appointmentDate: appointment.date,
+    appointmentTime: appointment.timeSlot,
+  });
+}
+
+/**
+ * Minutes before the start her reminder is due, or null (reminderLead). Booked the evening before,
+ * after the reminder hour: none on the day if her confirmation reached her that night, else the
+ * usual one a little before (Tiago, 2026-12-11).
+ */
+async function reminderLeadFor(appointment, prefs, now) {
+  const timing = {
+    minutesLeft: minutesUntil(appointment, now),
+    minutesSinceBooked: minutesSinceChange(appointment),
+    timeSlot: appointment.timeSlot,
+    prefs,
+  };
+  const lead = reminderLead({ ...timing, toldAtBooking: true });
+  if (lead !== null) return lead;
+  const fallback = reminderLead(timing);
+  if (fallback === null) return null;
+  return (await toldWhenBooked(appointment)) ? null : fallback;
+}
+
 async function queueDueReminders({ settings, prefs, now }) {
   // The evening mode reminds up to ~32 h ahead (the evening before a late appointment).
   const dates = [now.date, addDays(now.date, 1), addDays(now.date, 2)];
@@ -425,7 +455,7 @@ async function queueDueReminders({ settings, prefs, now }) {
     if (!appointment.clientPhone) continue;
     const left = minutesUntil(appointment, now);
     // Same rule the confirmation used to promise it (too late, or booked too close to the start).
-    const lead = reminderLead({ minutesLeft: left, minutesSinceBooked: minutesSinceChange(appointment), timeSlot: appointment.timeSlot, prefs });
+    const lead = await reminderLeadFor(appointment, prefs, now);
     if (lead === null || left > lead) continue;
     // Her confirmation (or the notice of her last move) was withheld by the cap: e.g. a burst of
     // bookings aimed at one number. Its reminder is withheld too, or the flood would only be late.

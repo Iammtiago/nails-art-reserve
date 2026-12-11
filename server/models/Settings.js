@@ -114,6 +114,10 @@ const settingsSchema = new Schema(
     // Hash of the webhook URL last registered in Evolution: the job registers it again only when it
     // changes. A hash, because the URL carries the webhook token.
     whatsappWebhookHash: { type: String, default: '' },
+    // Last time the health check asked a dropped WhatsApp to connect again (at most every 30 min).
+    whatsappReconnectAt: { type: Date, default: null },
+    // Since when the health check sees WhatsApp down (null while it is up): it alerts the first hour.
+    whatsappDownSince: { type: Date, default: null },
     // One-time data fixes already applied to this document (see settings.service.js).
     appliedMigrations: { type: [String], default: [] },
   },

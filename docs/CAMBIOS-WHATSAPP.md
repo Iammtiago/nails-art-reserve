@@ -311,7 +311,7 @@ En **Configuración → Recordatorio por WhatsApp** o en **WhatsApp → Mensajes
 | La noche anterior (por defecto) | `reminderMode: 'eveningBefore'`, `reminderTime: '19:00'` | Sale el día antes a la hora elegida, entre 4:00 p. m. y 9:00 p. m., cada media hora |
 | Un rato antes | `reminderMode: 'before'`, `reminderMinutes` | 30 min, 1 h, 1 h 30, 2 h, 3 h, 6 h, 12 h o 1 día antes |
 
-Si la clienta reserva cuando la hora de la noche anterior ya pasó, el recordatorio sale **2 horas antes** de la cita, nunca antes de las 7:00 a. m. Si tampoco cabe, no hay recordatorio. Un recordatorio solo se programa si la reserva se hizo al menos 30 minutos antes de la hora de envío.
+Si la clienta reserva **el mismo día** de la cita, el recordatorio sale **2 horas antes**, nunca antes de las 7:00 a. m. Si tampoco cabe, no hay recordatorio. Si reserva **la noche anterior**, después de la hora del recordatorio, no le llega nada el día de la cita si la confirmación (o el aviso del cambio) le llegó esa noche: ese fue su recordatorio (orden de Tiago, 11 dic 2026). Si no le llegó (confirmaciones apagadas, límite contra abusos o WhatsApp caído), recibe el de 2 horas antes como siempre. Un recordatorio solo se programa si la reserva se hizo al menos 30 minutos antes de la hora de envío.
 
 Toda la regla vive en `reminderLead()` de `shared/whatsapp-messages.js`. La usan el trabajo programado para encolar y la confirmación para prometer («🔔 Te escribo la noche anterior para recordártela.»), así nunca se contradicen. El recordatorio de la noche anterior abre con «Te recordamos tu cita de *mañana*».
 
@@ -430,12 +430,24 @@ Si el QR vence sin escanearse, toca **Generar otro código**.
 
 La sesión queda guardada en Neon. Si algún día se cae, el panel muestra «Desconectado» y basta con volver a escanear el QR.
 
+**Chequeo de salud (11 dic 2026).** El trabajo de cada 10 minutos responde 200 aunque WhatsApp esté desvinculado: no tiene nada que reintentar, así que nadie se enteraba. Ahora cron-job.org llama cada 5 minutos a `GET /api/cron/whatsapp-health`, con la misma cabecera `Authorization: Bearer <CRON_SECRET>`. Ese trabajo reemplaza a «Despertar Evolution»:
+
+- **200** solo con WhatsApp vinculado y abierto.
+- **503** con Evolution dormido (`unreachable`), esperando el QR (`connecting`) o desvinculado (`close`). Con el aviso por correo de cron-job.org tras 3 fallas seguidas, Tiago se entera en unos 15 minutos.
+- **Solo la primera hora** de cada caída responde 503. Después responde 200 con `ok: false`, `alert: false` y `downSince`. El correo ya salió, y cron-job.org apaga un trabajo que falla muchas veces seguidas: un chequeo apagado no avisaría de la caída siguiente. Cuando WhatsApp vuelve, se borra `downSince` y la próxima caída avisa de nuevo.
+- Cada llamada despierta a Render, igual que el trabajo viejo.
+- Si la sesión solo se cayó (`close`), le pide a Evolution que se conecte de nuevo con la sesión guardada en Neon, como mucho cada 30 minutos. Si el teléfono sigue vinculado, vuelve sin QR (`reconnect: "reconnected"`). Si de verdad lo desvincularon, sigue en 503 hasta que Karen escanee el QR en **Panel → WhatsApp**.
+- Nunca pide un QR nuevo con WhatsApp en `connecting`: Karen podría estar escaneando uno.
+
+Si aun así cron-job.org lo desactiva, Render no se duerme: el trabajo de cada 10 minutos también lo despierta. Lo que se pierde son los correos, así que hay que reactivarlo en su panel.
+
 ### 7.4 Problemas frecuentes
 
 | Síntoma | Causa | Qué hacer |
 |---|---|---|
 | cron-job.org marca `401` | La cabecera `Authorization` no lleva `Bearer ` más el mismo `CRON_SECRET` de Vercel, o el secreto tiene menos de 16 caracteres | Corrige la cabecera en cron-job.org o el valor en Vercel y vuelve a desplegar |
-| cron-job.org marca `503` | Evolution está dormido (`unreachable`) o vinculando (`connecting`) | Revisa que Render esté arriba y que el trabajo «Despertar Evolution» esté activo |
+| cron-job.org marca `503` | Evolution está dormido (`unreachable`) o vinculando (`connecting`) | Revisa que Render esté arriba y que el trabajo «Salud WhatsApp» esté activo |
+| «Salud WhatsApp» marca `503` con `connection: "close"` | WhatsApp se desvinculó y no volvió solo | Karen escanea el QR en **Panel → WhatsApp** |
 | La respuesta dice `skipped: not_configured` | Faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY` en Vercel | Ponlas y vuelve a desplegar |
 | Un mensaje dice **Sin confirmar** | Evolution tardó y no sabemos si llegó | Revisa el chat con la clienta. Si no le llegó, toca **Reintentar** |
 | Un mensaje dice **Omitido** | La cita cambió, ya era tarde o lo frenó el límite contra abusos | Lee el motivo debajo del mensaje. No hace falta hacer nada |
@@ -454,7 +466,12 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 1. **La noche anterior** sale el recordatorio de siempre, que ahora termina con *«¿Me confirmas si vienes? Respóndeme por aquí con tus palabras.»* No se le pide marcar «1» ni «sí».
 2. **La clienta responde como quiera.** Evolution le avisa a la app de cada mensaje entrante (webhook). La app guarda solo los de números con cita hoy o mañana; los demás chats ni se leen. El webhook se registra solo la primera vez que corre el trabajo de cada 10 minutos.
 3. **A las 6:00 la app decide sola**, cita por cita:
-   - Sin respuesta → **No respondió**.
+   - Sin respuesta → **No respondió**, solo si de verdad se le preguntó (le salió el recordatorio).
+   - Reservó (o cambió su cita) anoche, después del recordatorio, o hoy de madrugada → cuenta como **confirmada**, con el motivo «reservó anoche», «reservó hoy», «cambió su cita anoche» o «cambió su cita hoy». Acaba de decidirlo ella.
+   - Karen la movió anoche y la clienta no contestó → **Por revisar**: «la moviste tú».
+   - Le tocaba el recordatorio y no salió (WhatsApp caído) → **Por revisar**: «el recordatorio no salió». Si el envío quedó sin confirmar → «quizá no le llegó el recordatorio».
+   - Modo «un rato antes» con el recordatorio todavía por salir → **Por revisar**: «su recordatorio sale más tarde». Con los recordatorios apagados → «recordatorios apagados».
+   - Si a las 6:00 Evolution no responde, esa corrida no decide nada: las respuestas que se atrasaron por la caída se leen en la corrida de las 6:10.
    - Solo audio, foto o sticker → **Por revisar** (no se manda a la IA).
    - Texto → Gemini Flash lo lee con la fecha y hora de la cita y contesta CONFIRMA, CANCELA, QUIERE_REAGENDAR o DUDA con un nivel de confianza.
    - Solo un CONFIRMA con confianza de 0,8 o más marca la cita como **Reconfirmó**. CANCELA o QUIERE_REAGENDAR solo la marcan: **nunca se cancela ni se mueve sola**. DUDA o poca confianza → **Por revisar**.
@@ -469,7 +486,7 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 
 **Privacidad:** a Gemini solo le llega el texto de la respuesta con la fecha, la hora y el servicio. Nunca el nombre ni el teléfono.
 
-**Lo que hay que configurar (una vez):** en cron-job.org, un trabajo nuevo **diario a las 6:00 (America/Caracas)** que llame a `https://<dominio>/api/cron/agenda` con la cabecera `Authorization: Bearer <CRON_SECRET>`, la misma del trabajo de cada 10 minutos. No hay variables nuevas: usa `GEMINI_API_KEY`, `EVOLUTION_API_KEY` y `APP_URL`, que ya están en Vercel.
+**Lo que hay que configurar (una vez):** en cron-job.org, el trabajo «Agenda de hoy 6:00» a las **6:00, 6:10, 6:20 y 6:30 (America/Caracas)** (`0,10,20,30 6 * * *`), que llama a `https://<dominio>/api/cron/agenda` con la cabecera `Authorization: Bearer <CRON_SECRET>`, la misma del trabajo de cada 10 minutos. La agenda sale una sola vez por día. Si a las 6:00 Evolution está despertando, esa corrida responde 503 sin mandar nada y la de las 6:10 la manda. Mandar a un Evolution que todavía arranca dejaría el mensaje «sin confirmar», y ese no se reintenta solo. No hay variables nuevas: usa `GEMINI_API_KEY`, `EVOLUTION_API_KEY` y `APP_URL`, que ya están en Vercel.
 
 **Archivos:** `server/services/agenda.service.js`, `server/routes/webhooks.routes.js`, `server/models/InboundMessage.js`, `server/routes/jobs.routes.js` (`/api/cron/agenda`), `src/components/admin/appointments/Reconfirmation.jsx`. Pruebas: `server/test/agenda.test.js`.
 

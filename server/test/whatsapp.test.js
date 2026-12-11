@@ -1117,6 +1117,42 @@ describe('evening reminder and QR ticket image', () => {
     assert.equal(sends().length, 0);
   });
 
+  it('booked the evening before: her confirmation was the reminder, nothing more on the day itself', async () => {
+    await useDefaultPrefs();
+    const agent = await loginAgent();
+    await at('2026-11-21T00:00:00.000Z'); // Friday 20:00, after the 7 p.m. reminders
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '14:00', clientName: 'Noche Pérez', clientPhone: '04121112277',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.doesNotMatch(textOf(sends()[0]), /Te escribo/, 'no reminder is promised');
+    await backdate('2026-11-21T00:00:00.000Z');
+    evo.calls = [];
+    // Saturday 12:03, when a same-day booking would get its «2 horas antes».
+    for (const iso of ['2026-11-21T16:03:00.000Z', '2026-11-21T17:00:00.000Z']) {
+      await at(iso);
+      assert.equal((await cron()).body.remindersQueued, 0, iso);
+    }
+    assert.equal(sends().length, 0);
+  });
+
+  it('booked the evening before without a confirmation (switched off): she still gets the reminder', async () => {
+    await useDefaultPrefs();
+    const { Settings } = await import('../models/index.js');
+    await Settings.updateOne({ key: 'main' }, { $set: { 'notifications.confirmations': false } });
+    const agent = await loginAgent();
+    await at('2026-11-21T00:00:00.000Z'); // Friday 20:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '14:00', clientName: 'Sinaviso Pérez', clientPhone: '04121112266',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.equal(sends().length, 0, 'no confirmation');
+    await backdate('2026-11-21T00:00:00.000Z');
+    await at('2026-11-21T16:03:00.000Z'); // Saturday 12:03
+    assert.equal((await cron()).body.remindersQueued, 1);
+    assert.match(sends()[0].body.text, /Hoy a las \*2:00 p\. m\.\*/);
+  });
+
   it('the settings accept the evening mode and its hour, and refuse anything else', async () => {
     const agent = await loginAgent();
     const ok = await agent

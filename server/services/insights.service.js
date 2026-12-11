@@ -16,7 +16,7 @@ import { businessNow, getSettingsDoc } from './settings.service.js';
 
 // Interactions API (the current Gemini REST API; generateContent is the legacy one).
 export const GEMINI_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const GEMINI_API_REVISION = '2026-05-20';
+export const GEMINI_API_REVISION = '2026-05-20';
 // Fastest Flash model with a free tier; on the free tier Google does not use its prompts to
 // improve its products. GEMINI_MODEL can point to another model without a code change.
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -148,7 +148,7 @@ export const insightReplySchema = z.object({
 });
 
 /** Text of the last model_output step of an interaction ('' when there is none). */
-function outputText(interaction) {
+export function outputText(interaction) {
   const steps = Array.isArray(interaction?.steps) ? interaction.steps : [];
   const output = steps.filter((s) => s?.type === 'model_output').at(-1);
   const parts = Array.isArray(output?.content) ? output.content : [];

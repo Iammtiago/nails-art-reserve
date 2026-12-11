@@ -102,6 +102,7 @@ const settingsSchema = new Schema(
       reminderTime: { type: String, default: DEFAULT_NOTIFICATIONS.reminderTime, enum: REMINDER_TIME_OPTIONS },
       reminderMinutes: { type: Number, default: DEFAULT_NOTIFICATIONS.reminderMinutes, enum: REMINDER_MINUTES_OPTIONS },
       ticketImage: { type: Boolean, default: DEFAULT_NOTIFICATIONS.ticketImage },
+      dailyAgenda: { type: Boolean, default: DEFAULT_NOTIFICATIONS.dailyAgenda },
       // Karen's own texts; empty = the original message.
       templates: {
         confirmation: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
@@ -110,6 +111,9 @@ const settingsSchema = new Schema(
         cancelled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
       },
     },
+    // Hash of the webhook URL last registered in Evolution: the job registers it again only when it
+    // changes. A hash, because the URL carries the webhook token.
+    whatsappWebhookHash: { type: String, default: '' },
     // One-time data fixes already applied to this document (see settings.service.js).
     appliedMigrations: { type: [String], default: [] },
   },

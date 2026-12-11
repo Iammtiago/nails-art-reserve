@@ -161,9 +161,9 @@ export async function connectionState({ timeoutMs = 6000 } = {}) {
 }
 
 /** Number and profile name of the linked WhatsApp, when Evolution reports them. */
-export async function instanceInfo() {
+export async function instanceInfo({ timeoutMs = 6000 } = {}) {
   const name = evolutionConfig().instance;
-  const data = await call('GET', `/instance/fetchInstances?instanceName=${encodeURIComponent(name)}`, undefined, { timeoutMs: 6000 });
+  const data = await call('GET', `/instance/fetchInstances?instanceName=${encodeURIComponent(name)}`, undefined, { timeoutMs });
   const list = Array.isArray(data) ? data : data ? [data] : [];
   const item = list.find((i) => (i?.name || i?.instance?.instanceName || i?.instanceName) === name) || list[0] || {};
   const owner = item.ownerJid || item.owner || item.instance?.owner || '';
@@ -171,6 +171,19 @@ export async function instanceInfo() {
     number: String(owner).split('@')[0].replace(/\D/g, '') || null,
     profileName: item.profileName || item.instance?.profileName || null,
   };
+}
+
+/**
+ * Points the instance's webhook at `url` for incoming messages only (MESSAGES_UPSERT), without
+ * media in base64 (the payload stays small).
+ */
+export async function setWebhook(url, { timeoutMs = 6000 } = {}) {
+  await call(
+    'POST',
+    `/webhook/set/${instancePath()}`,
+    { webhook: { enabled: true, url, byEvents: false, base64: false, events: ['MESSAGES_UPSERT'] } },
+    { timeoutMs },
+  );
 }
 
 function qrFrom(data) {

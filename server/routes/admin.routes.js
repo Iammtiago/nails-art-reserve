@@ -5,6 +5,7 @@ import {
   adminAppointmentsQuerySchema,
   adminClientsQuerySchema,
   adminRescheduleSchema,
+  reconfirmationSchema,
   analyticsQuerySchema,
   blockDateSchema,
   calendarQuerySchema,
@@ -16,7 +17,9 @@ import {
   superKeySchema,
   timeBlockSchema,
 } from '../../shared/schemas.js';
+import { notFound } from '../lib/errors.js';
 import { validate } from '../middleware/index.js';
+import { setReconfirmation } from '../services/agenda.service.js';
 import { changePassword, createAccount, deleteAccount, listAccounts } from '../services/account.service.js';
 import { issueSession } from '../services/auth.service.js';
 import { env } from '../config/env.js';
@@ -82,6 +85,14 @@ adminRouter.patch('/appointments/:id/cancel', validate(idParamSchema, 'params'),
   // Time blocks have no client: notifyAppointment ignores them.
   const whatsapp = await notifyAppointment('cancelled', appointment.id, { bySalon: true });
   res.json({ appointment, whatsapp });
+});
+
+// PATCH /api/admin/appointments/:id/reconfirmation — «Ya confirmó» (or back to «por revisar»)
+// after checking her chat. The 6:00 job never overwrites what the salon set.
+adminRouter.patch('/appointments/:id/reconfirmation', validate(idParamSchema, 'params'), validate(reconfirmationSchema), async (req, res) => {
+  const updated = await setReconfirmation(req.valid.params.id, req.valid.body.status);
+  if (!updated) throw notFound('Esa cita no existe.');
+  res.json({ reconfirmation: { status: updated.reconfirmation.status, reason: updated.reconfirmation.reason, reply: updated.reconfirmation.reply || '', by: 'salon' } });
 });
 
 // PATCH /api/admin/appointments/:id/reopen — «Quitar asistencia»: back to pending after a mistaken «Asistió».

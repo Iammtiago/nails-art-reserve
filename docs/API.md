@@ -235,4 +235,13 @@ Cuerpo `{ phone }` → `{ message }`. Máximo 10 pruebas cada 10 min.
 Un intento más para un mensaje que falló → `{ message }`.
 
 ### `GET /api/cron/whatsapp`
-Trabajo programado: recordatorios y reintentos. Cabecera `Authorization: Bearer <CRON_SECRET>`. Responde `503` si Evolution está dormido o vinculando, para que quien llama reintente.
+Trabajo programado: recordatorios y reintentos. Cabecera `Authorization: Bearer <CRON_SECRET>`. Responde `503` si Evolution está dormido o vinculando, para que quien llama reintente. Con WhatsApp conectado, registra también el webhook de mensajes entrantes la primera vez (`webhook: "registered"`; después `"ok"`).
+
+### `GET /api/cron/agenda`
+Todos los días a las 6:00 (hora de Caracas). Misma cabecera `Authorization: Bearer <CRON_SECRET>`. Lee las respuestas de las clientas con cita hoy (Gemini), guarda en cada cita su `reconfirmation` y manda «Agenda de hoy» al chat propio del WhatsApp vinculado. Sale una sola vez por día (clave `agenda:<fecha>`): llamarlo de nuevo responde `skipped: "already_sent"`. Responde `{ ok, date, appointments, confirmed, toCheck }`; `503` si no pudo enviar.
+
+### `POST /api/webhooks/whatsapp/:token`
+Lo llama Evolution con cada mensaje entrante (`MESSAGES_UPSERT`); no lleva cabecera CSRF. El `token` sale de `EVOLUTION_API_KEY` (HMAC), así que no hay variable nueva; un token malo responde `404`. Solo guarda mensajes de números con cita hoy o mañana (`inboundmessages`, 30 días).
+
+### `PATCH /api/admin/appointments/:id/reconfirmation`
+Cuerpo `{ "status": "confirmed" | "review" }`. «Ya confirmó» o «Volver a por revisar» desde el detalle de la cita. El trabajo de las 6:00 nunca pisa lo que marcó el salón.

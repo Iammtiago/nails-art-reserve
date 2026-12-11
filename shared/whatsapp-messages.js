@@ -31,6 +31,8 @@ export const DEFAULT_NOTIFICATIONS = Object.freeze({
   reminderMinutes: 60,
   // The confirmation and the reschedule notice carry the QR ticket as an image (Tiago, 2026-12-10).
   ticketImage: true,
+  // At 6:00 her own WhatsApp gets today's agenda: who reconfirmed and who still has to (Tiago, 2026-12-11).
+  dailyAgenda: true,
   templates: Object.freeze({ confirmation: '', reminder: '', rescheduled: '', cancelled: '' }),
 });
 
@@ -193,7 +195,7 @@ export function reminderMessage({ businessName, appointment: a, today, minutesLe
     `${when} a las *${formatTime(a.timeSlot)}* te esperamos en *${businessName}* para tu *${a.serviceName}* 💅`,
     `✨ Llega unos minutitos antes para empezar a tiempo y disfrutar tu momento.`,
     `🎟️ Tu código: *${a.bookingCode}*`,
-    `Si te surgió algo, avísanos respondiendo este mensaje. 💜\n_${businessName}_`,
+    `¿Me confirmas si vienes? Respóndeme por aquí con tus palabras. 💜\n_${businessName}_`,
   ]);
 }
 
@@ -296,7 +298,7 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     '',
     '🎟️ Tu código: *{codigo}*',
     '',
-    'Si te surgió algo, avísanos respondiendo este mensaje. 💜',
+    '¿Me confirmas si vienes? Respóndeme por aquí con tus palabras. 💜',
     '_{negocio}_',
   ].join('\n'),
   rescheduled: [

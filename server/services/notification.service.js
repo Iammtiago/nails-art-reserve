@@ -283,6 +283,9 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
   return 'sent';
 }
 
+/** deliver for other jobs (the 6:00 agenda): same claim, send and record. */
+export { deliver as deliverNotification };
+
 /**
  * A run killed in the middle of a send (function time limit) leaves its message «sending» with an
  * expired lock. It may have gone out, so it is never resent by itself: «Reintentar» only.

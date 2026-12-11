@@ -4,6 +4,7 @@ import { CalendarDays } from 'lucide-react';
 import { formatDuration, formatTime, formatTimeRange } from '@shared/format.js';
 import { formatPhone } from '@shared/phone.js';
 import { StatusBadge } from '@/components/ui/Badge';
+import { ReconfirmationBadge } from './Reconfirmation';
 import { AppointmentActions } from './AppointmentActions';
 import { agendaDateLabel, contactHref, dateLabel, staggerDelay } from './appointmentUtils';
 
@@ -62,8 +63,9 @@ function AppointmentRow({ appointment, today, businessName, busyAction, disabled
         <p className="text-xs text-ink-3">{formatDuration(appointment.durationMinutes)}</p>
       </div>
       <p className="font-mono text-sm font-semibold tracking-[0.15em] text-primary-ink">{appointment.bookingCode}</p>
-      <div className="min-w-0">
+      <div className="flex min-w-0 flex-col items-start gap-1">
         <StatusBadge status={appointment.status} />
+        {appointment.status === 'confirmed' ? <ReconfirmationBadge reconfirmation={appointment.reconfirmation} /> : null}
       </div>
       <AppointmentActions
         appointment={appointment}
@@ -93,7 +95,10 @@ function AppointmentCard({ appointment, today, businessName, busyAction, disable
           </button>
           <p className="mt-0.5 text-xs text-ink-3">{formatDuration(appointment.durationMinutes)}</p>
         </div>
-        <StatusBadge status={appointment.status} />
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          <StatusBadge status={appointment.status} />
+          {appointment.status === 'confirmed' ? <ReconfirmationBadge reconfirmation={appointment.reconfirmation} /> : null}
+        </div>
       </div>
       <div className="mt-3 min-w-0">
         <p className="truncate font-semibold text-ink">{appointment.clientName}</p>

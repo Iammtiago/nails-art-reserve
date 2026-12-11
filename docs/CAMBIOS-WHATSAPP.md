@@ -445,6 +445,36 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 
 ---
 
+## 7 bis. Reconfirmación y «Agenda de hoy» a las 6:00 (11 dic 2026)
+
+**Problema:** Karen revisaba chat por chat quién confirmó su cita de mañana.
+
+**Cómo funciona ahora:**
+
+1. **La noche anterior** sale el recordatorio de siempre, que ahora termina con *«¿Me confirmas si vienes? Respóndeme por aquí con tus palabras.»* No se le pide marcar «1» ni «sí».
+2. **La clienta responde como quiera.** Evolution le avisa a la app de cada mensaje entrante (webhook). La app guarda solo los de números con cita hoy o mañana; los demás chats ni se leen. El webhook se registra solo la primera vez que corre el trabajo de cada 10 minutos.
+3. **A las 6:00 la app decide sola**, cita por cita:
+   - Sin respuesta → **No respondió**.
+   - Solo audio, foto o sticker → **Por revisar** (no se manda a la IA).
+   - Texto → Gemini Flash lo lee con la fecha y hora de la cita y contesta CONFIRMA, CANCELA, QUIERE_REAGENDAR o DUDA con un nivel de confianza.
+   - Solo un CONFIRMA con confianza de 0,8 o más marca la cita como **Reconfirmó**. CANCELA o QUIERE_REAGENDAR solo la marcan: **nunca se cancela ni se mueve sola**. DUDA o poca confianza → **Por revisar**.
+   - Si Gemini falla o tarda, todo queda **Por revisar**. Regla de oro: si no está segura, no confirma.
+4. **A las 6:00 a Karen le llega la agenda del día** en su propio chat de WhatsApp («chat conmigo mismo»). Primero **POR REVISAR**, con el motivo, y luego **CONFIRMADAS**. Cada número va con +58 para que un toque abra el chat de la clienta. Si ese día no hay citas, le llega «Hoy no tienes citas».
+
+**En el panel:**
+- Cada cita de la lista muestra su estado de reconfirmación.
+- El detalle trae la respuesta de la clienta tal cual la escribió y el botón **Ya confirmó**. Lo que marca Karen la IA nunca lo cambia.
+- Si la cita se reagenda, la reconfirmación se borra: la hora nueva necesita la suya.
+- Un interruptor nuevo en **WhatsApp → Mensajes automáticos** apaga la agenda de las 6:00.
+
+**Privacidad:** a Gemini solo le llega el texto de la respuesta con la fecha, la hora y el servicio. Nunca el nombre ni el teléfono.
+
+**Lo que hay que configurar (una vez):** en cron-job.org, un trabajo nuevo **diario a las 6:00 (America/Caracas)** que llame a `https://<dominio>/api/cron/agenda` con la cabecera `Authorization: Bearer <CRON_SECRET>`, la misma del trabajo de cada 10 minutos. No hay variables nuevas: usa `GEMINI_API_KEY`, `EVOLUTION_API_KEY` y `APP_URL`, que ya están en Vercel.
+
+**Archivos:** `server/services/agenda.service.js`, `server/routes/webhooks.routes.js`, `server/models/InboundMessage.js`, `server/routes/jobs.routes.js` (`/api/cron/agenda`), `src/components/admin/appointments/Reconfirmation.jsx`. Pruebas: `server/test/agenda.test.js`.
+
+---
+
 ## 8. Pendientes
 
 - **Dejar la configuración completa:** crear los dos trabajos de cron-job.org, vincular el teléfono y mandar una prueba real. Al 10 dic 2026 las variables ya están en Vercel (`EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `CRON_SECRET`). La última Action despertó a Evolution (HTTP 200), pero `/api/cron/whatsapp` respondió 503: Evolution está `connecting` o la app no lo alcanza. Lo normal es que falte escanear el QR en **Panel → WhatsApp**; si el panel muestra un error de Evolution 401/403, la `EVOLUTION_API_KEY` de Vercel no coincide con la `AUTHENTICATION_API_KEY` de Render.
@@ -452,4 +482,5 @@ Para probar el trabajo a mano hay un ejemplo con `curl` en [`docs/whatsapp-evolu
 - **Versión de Evolution fija.** El blueprint usa `v2.3.8` (la que era `latest` el 10 dic 2026). Si el servicio de Render se creó a mano, cambia allí la imagen a la misma etiqueta. Súbela a propósito, después de probar la nueva.
 - **Cuidar el número.** Evolution usa WhatsApp Web por detrás y no es la API oficial de Meta. Conviene usar WhatsApp Business y no mandar mensajes masivos.
 - **Vigilar cron-job.org** con su aviso por correo cuando un trabajo falle varias veces seguidas.
-- **Bot que responda (v2).** Contestar los mensajes de las clientas con respuestas personalizadas: webhook `MESSAGES_UPSERT` de Evolution, sin responder en grupos ni a la propia Karen.
+- **Crear el trabajo de las 6:00 en cron-job.org** (ver 7 bis) y revisar la primera «Agenda de hoy».
+- **Bot que responda (v2).** Contestar los mensajes de las clientas con respuestas personalizadas. El webhook `MESSAGES_UPSERT` ya existe (7 bis); faltaría responder, nunca en grupos ni a la propia Karen.

@@ -5,6 +5,7 @@ import { ApiError, apiGet } from '@/lib/api';
 import { useAsync } from '@/lib/hooks';
 import { loadContact } from '@/lib/saved-contact';
 import { ErrorState, LoadingState } from '@/components/ui/States';
+import { Gallery } from './Gallery';
 import { BookingWizard } from './BookingWizard';
 import { CancelModal } from './CancelModal';
 import { Hero } from './Hero';
@@ -50,7 +51,7 @@ function BookingPortal({ settings }) {
       <a href="#reservar" className="sr-only z-50 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-on focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
         Ir directo a reservar
       </a>
-      <div className="flex min-h-dvh w-full flex-col">
+      <div className="flex min-h-dvh w-full flex-col overflow-x-clip">
         <SiteHeader settings={settings} onCancelClick={openCancelEmpty} />
         <main id="contenido" className="flex-1">
           <Hero settings={settings} onPickService={pickService} />
@@ -71,6 +72,7 @@ function BookingPortal({ settings }) {
           <HowItWorks />
           <GoodToKnow settings={settings} onCancelClick={openCancelEmpty} />
           <QuoteBand />
+          <Gallery />
           <VisitInfo settings={settings} />
           <Faq settings={settings} />
           <FinalCta settings={settings} />

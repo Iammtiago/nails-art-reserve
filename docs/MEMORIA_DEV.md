@@ -271,6 +271,14 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ## 13. Registro de cambios lógicos
 
+### 2026-12-11 · Reconfirmación por WhatsApp y «Agenda de hoy» a las 6:00 (rama `feat/agenda-y-galeria`)
+- Qué cambió: el recordatorio de la noche anterior pide reconfirmar con sus palabras. Un webhook de Evolution guarda las respuestas de números con cita hoy o mañana. A las 6:00, `/api/cron/agenda` las lee con Gemini y guarda `appointment.reconfirmation`; luego manda la agenda del día al chat propio del WhatsApp vinculado. El panel muestra el estado y tiene «Ya confirmó».
+- Por qué: orden de Tiago: que Karen no revise chat por chat; temprano sabe quién viene y a quién escribirle.
+- Regla para otros sistemas: la IA solo confirma con CONFIRMA y confianza ≥ 0,8; nunca cancela ni mueve. Audio o foto no van a la IA. Gemini caído = todo «por revisar». Lo que marca el salón (`by: 'salon'`) no se pisa. Reagendar borra la reconfirmación. La agenda sale una vez por día (clave `agenda:<fecha>`); un segundo llamado reutiliza lo decidido y no vuelve a llamar a Gemini. El token del webhook sale de `EVOLUTION_API_KEY` (HMAC) y se registra solo; solo se guarda el hash de la URL.
+- Archivos: `server/services/agenda.service.js`, `server/routes/webhooks.routes.js`, `server/models/InboundMessage.js`, `server/lib/evolution.js` (`setWebhook`), `src/components/admin/appointments/Reconfirmation.jsx`.
+- Pruebas: `server/test/agenda.test.js` (8).
+- Trampa: WhatsApp nuevo manda `@lid` en `remoteJid`; el teléfono viene en `remoteJidAlt` o `senderPn`. Sin trabajo de las 6:00 en cron-job.org no sale nada.
+
 ### 2026-12-11 · WhatsApp manda el ticket completo, no solo el QR (rama `feat/whatsapp-ticket-elegante`)
 - Qué cambió: la confirmación y la reagendada por WhatsApp llevan la imagen del «Comprobante de cita» (logo, QR, código, nombre, servicio, fecha, hora, Instagram), igual a «Descargar ticket».
 - Por qué: orden de Tiago: el QR cuadrado solo se veía feo; la clienta debe recibir el ticket bonito directo en WhatsApp.

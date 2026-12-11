@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 const { Schema } = mongoose;
 
-export const NOTIFICATION_KINDS = ['confirmation', 'reminder', 'rescheduled', 'cancelled', 'test'];
+export const NOTIFICATION_KINDS = ['confirmation', 'reminder', 'rescheduled', 'cancelled', 'test', 'agenda'];
 export const NOTIFICATION_STATUSES = ['pending', 'sending', 'sent', 'failed', 'skipped'];
 
 /**

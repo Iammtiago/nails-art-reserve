@@ -1,6 +1,6 @@
 // Labels, tones and small helpers shared by the WhatsApp section of the panel.
 
-import { BellRing, CalendarCheck, CalendarClock, CalendarX2, FlaskConical } from 'lucide-react';
+import { BellRing, CalendarCheck, CalendarClock, CalendarX2, ClipboardList, FlaskConical } from 'lucide-react';
 import { formatInstant } from '@/components/admin/appointments/appointmentUtils';
 
 /** Connection state from the API -> badge. */
@@ -29,6 +29,7 @@ export const KIND_LABELS = {
   rescheduled: 'Reagendada',
   cancelled: 'Cancelada',
   test: 'Prueba',
+  agenda: 'Agenda de hoy',
 };
 
 export const KIND_ICONS = {
@@ -37,6 +38,7 @@ export const KIND_ICONS = {
   rescheduled: CalendarClock,
   cancelled: CalendarX2,
   test: FlaskConical,
+  agenda: ClipboardList,
 };
 
 export const MESSAGE_STATUS = {

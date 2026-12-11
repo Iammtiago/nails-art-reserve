@@ -10,6 +10,7 @@ import { Modal } from '@/components/ui/Modal';
 import { SuperDeleteButton } from '@/components/admin/SuperMode';
 import { AppointmentTicket } from '@/components/admin/TicketDownload';
 import { ATTENDED_CLASSES, CANCEL_CLASSES } from './AppointmentActions';
+import { ReconfirmationPanel } from './Reconfirmation';
 import { canChangeAppointment, canMarkAttended, cancelledByLabel, contactHref, formatInstant } from './appointmentUtils';
 
 function detailRows(appointment, timezone) {
@@ -148,6 +149,7 @@ export function AppointmentDetailModal({ appointment, onClose, today, timezone, 
           </p>
         ) : null}
       </div>
+      {isBooking && appointment.status === APPOINTMENT_STATUS.CONFIRMED ? <ReconfirmationPanel key={appointment.id} appointment={appointment} /> : null}
       <dl className="mt-2 divide-y divide-line/60">
         {detailRows(appointment, timezone).map((row) => (
           <DetailRow key={row.key} row={row} />

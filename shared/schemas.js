@@ -372,10 +372,15 @@ export const notificationsSchema = z
     reminderMode: z.enum(REMINDER_MODES, { error: 'Elige cuándo se envía el recordatorio.' }),
     reminderTime: z.enum(REMINDER_TIME_OPTIONS, { error: 'Elige la hora del recordatorio.' }),
     ticketImage: z.boolean(),
+    dailyAgenda: z.boolean(),
     templates: templatesSchema,
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'No hay cambios.');
+
+export const reconfirmationSchema = z.strictObject({
+  status: z.enum(['confirmed', 'review'], { error: 'Elige si ya confirmó o queda por revisar.' }),
+});
 
 export const whatsappTestSchema = z.strictObject({ phone: phoneField });
 

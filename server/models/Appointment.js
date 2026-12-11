@@ -51,6 +51,17 @@ const appointmentSchema = new Schema(
     rescheduleCount: { type: Number, min: 0 },
     // Moves the client made herself (capped); the salon's moves only count in rescheduleCount.
     clientRescheduleCount: { type: Number, min: 0 },
+    // Did she reconfirm after the reminder? Decided by the 6:00 job (her WhatsApp reply read by
+    // Gemini) or by the salon from the panel. The job never cancels or moves anything by itself.
+    reconfirmation: {
+      status: { type: String, enum: ['confirmed', 'review', 'no_reply', 'cancel', 'reschedule'] },
+      // Why it needs a look: «mandó un audio», «respuesta dudosa»…
+      reason: { type: String, maxlength: 120 },
+      // Her reply as she wrote it (cut), so the panel shows what the decision read.
+      reply: { type: String, maxlength: 500 },
+      by: { type: String, enum: ['ai', 'salon', 'job'] },
+      decidedAt: { type: Date },
+    },
   },
   { timestamps: true },
 );

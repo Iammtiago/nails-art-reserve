@@ -72,6 +72,10 @@ export function serializeForAdmin(a) {
     rescheduledBy: a.rescheduledBy || null,
     previousDate: a.previousDate || null,
     previousTimeSlot: a.previousTimeSlot || null,
+    // 6:00 reconfirmation (see agenda.service.js): confirmed | review | no_reply | cancel | reschedule
+    reconfirmation: a.reconfirmation?.status
+      ? { status: a.reconfirmation.status, reason: a.reconfirmation.reason || '', reply: a.reconfirmation.reply || '', by: a.reconfirmation.by || null }
+      : null,
     createdAt: a.createdAt,
   };
 }
@@ -372,10 +376,12 @@ async function moveAppointment(current, { date, timeSlot, by }) {
       previousTimeSlot: current.timeSlot,
     },
     $inc: by === 'client' ? { rescheduleCount: 1, clientRescheduleCount: 1 } : { rescheduleCount: 1 },
+    // A new time needs its own reconfirmation.
+    $unset: { reconfirmation: 1 },
   };
   if (wasCompleted) {
     update.$set.status = APPOINTMENT_STATUS.CONFIRMED;
-    update.$unset = { completedAt: 1 };
+    update.$unset.completedAt = 1;
   }
   // The client's cap is part of the filter, so two moves at once cannot both get past it.
   const underCap = by === 'client' ? { clientRescheduleCount: { $not: { $gte: MAX_CLIENT_RESCHEDULES } } } : {};

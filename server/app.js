@@ -11,6 +11,7 @@ import { adminRouter } from './routes/admin.routes.js';
 import { appointmentsRouter } from './routes/appointments.routes.js';
 import { authRouter } from './routes/auth.routes.js';
 import { jobsRouter, markArrival } from './routes/jobs.routes.js';
+import { webhooksRouter } from './routes/webhooks.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 
 export function createApp() {
@@ -32,6 +33,8 @@ export function createApp() {
 
   // Only the settings form carries a logo (data URL, up to 2 MB); everything else is tiny.
   app.use('/api/settings', express.json({ limit: '4mb' }));
+  // Evolution's message events carry small thumbnails even without media.
+  app.use('/api/webhooks', express.json({ limit: '1mb' }));
   app.use(express.json({ limit: '32kb' }));
   app.use(cookieParser());
   app.use((req, res, next) => {
@@ -47,6 +50,8 @@ export function createApp() {
 
   // The scheduled job's time budget starts before the database connects.
   app.use('/api/cron', markArrival);
+  // Server-to-server (Evolution): no browser, so no CSRF header; the URL token guards it.
+  app.use('/api/webhooks', withDb, webhooksRouter);
   app.use('/api', csrfGuard);
   app.use('/api', withDb);
   app.use('/api/auth', authRouter);

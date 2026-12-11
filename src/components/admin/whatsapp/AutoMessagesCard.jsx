@@ -61,6 +61,13 @@ export function AutoMessagesCard({ prefs, onChange, saveStatus, connected, delay
             label="Avisos de cambios"
             description="Si la cita se reagenda o se cancela, le avisamos."
           />
+          <Toggle
+            checked={prefs.dailyAgenda}
+            onChange={(value) => onChange('dailyAgenda', value)}
+            disabled={!master}
+            label="Agenda de hoy a las 6:00 a. m."
+            description="Te llega a tu propio chat de WhatsApp: quién reconfirmó y a quién te toca escribirle."
+          />
         </fieldset>
 
         {!master ? (

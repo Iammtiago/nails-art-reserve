@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { env } from '../config/env.js';
 import { currentInstant } from '../lib/clock.js';
 import { AppError } from '../lib/errors.js';
+import { ensureWebhook, runAgendaJob } from '../services/agenda.service.js';
 import { runWhatsAppJob } from '../services/notification.service.js';
 
 export const jobsRouter = Router();
@@ -37,5 +38,17 @@ const NOT_READY = new Set(['unreachable', 'connecting']);
 // and one that may already have arrived is never resent by itself).
 jobsRouter.get('/whatsapp', requireCronSecret, async (req, res) => {
   const result = await runWhatsAppJob({ startedAt: req.arrivedAt });
+  // Incoming replies (reconfirmations) need our webhook in Evolution: registered once, and again
+  // only if the URL changes. Never fails the run.
+  if (result.connection === 'open' && currentInstant().getTime() - req.arrivedAt < 9_000) {
+    result.webhook = await ensureWebhook({ timeoutMs: 2_500 });
+  }
   res.status(NOT_READY.has(result.connection) ? 503 : 200).json(result);
+});
+
+// GET /api/cron/agenda — every day at 6:00 (Caracas): reads who reconfirmed (Gemini) and sends
+// «Agenda de hoy» to the salon's own WhatsApp. Safe to call again: it goes out once per day.
+jobsRouter.get('/agenda', requireCronSecret, async (req, res) => {
+  const result = await runAgendaJob({ startedAt: req.arrivedAt });
+  res.status(result.ok ? 200 : 503).json(result);
 });

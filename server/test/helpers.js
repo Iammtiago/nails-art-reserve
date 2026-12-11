@@ -32,10 +32,11 @@ export async function stopTestApp() {
 }
 
 export async function resetData() {
-  const { Appointment, Client, Insight, Notification, PurgeLog, RateLimit } = await import('../models/index.js');
+  const { Appointment, Client, InboundMessage, Insight, Notification, PurgeLog, RateLimit } = await import('../models/index.js');
   await Promise.all([
     Appointment.deleteMany({}),
     Client.deleteMany({}),
+    InboundMessage.deleteMany({}),
     Insight.deleteMany({}),
     Notification.deleteMany({}),
     PurgeLog.deleteMany({}),

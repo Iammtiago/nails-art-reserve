@@ -4,6 +4,7 @@ import { MessageCircle, Phone } from 'lucide-react';
 import { formatPhone } from '@shared/phone.js';
 import { whatsappLink } from '@shared/whatsapp.js';
 import { BrandLogo } from '@/components/ui/BrandLogo';
+import { GALLERY_CREDITS } from './Gallery';
 import { InstagramGlyph } from './InstagramGlyph';
 import { instagramHandle } from './booking-utils';
 import { telLink } from './landing-utils';
@@ -49,6 +50,7 @@ export function SiteFooter({ settings }) {
           ) : null}
         </nav>
       </div>
+      <p className="mx-auto mt-6 max-w-6xl text-center text-[11px] leading-relaxed text-ink-3 sm:text-left">{GALLERY_CREDITS}</p>
     </footer>
   );
 }

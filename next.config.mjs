@@ -5,7 +5,12 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // Server-only packages loaded by the Express API mounted in src/pages/api.
-  serverExternalPackages: ['mongoose', 'mongodb', 'mongodb-memory-server-core', 'qrcode'],
+  serverExternalPackages: ['mongoose', 'mongodb', 'mongodb-memory-server-core', 'qrcode', '@napi-rs/canvas'],
+  // The WhatsApp ticket image (server/lib/ticket-image.js) reads its fonts and the default logo
+  // from disk at run time, so they are copied into the API function.
+  outputFileTracingIncludes: {
+    '/api/**': ['./server/assets/fonts/**', './public/logo.png'],
+  },
   // Local-only folders: the in-memory MongoDB files (.data) are locked while `npm run dev` runs
   // and must never be traced into a serverless bundle.
   outputFileTracingExcludes: {

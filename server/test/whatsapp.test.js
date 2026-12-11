@@ -1041,7 +1041,7 @@ async function useDefaultPrefs() {
 }
 
 describe('evening reminder and QR ticket image', () => {
-  it('confirms with the QR ticket as an image and reminds the evening before at 7 p.m.', async () => {
+  it('confirms with the ticket as an image and reminds the evening before at 7 p.m.', async () => {
     await useDefaultPrefs();
     const res = await book(booking()); // Saturday 10:30, booked on Monday
     assert.equal(res.status, 201, JSON.stringify(res.body));
@@ -1051,6 +1051,12 @@ describe('evening reminder and QR ticket image', () => {
     assert.equal(confirmation.body.mediatype, 'image');
     assert.equal(confirmation.body.mimetype, 'image/png');
     assert.match(confirmation.body.media, /^[A-Za-z0-9+/]+=*$/, 'base64 without the data: prefix');
+    const media = Buffer.from(confirmation.body.media, 'base64');
+    assert.deepEqual(
+      [media.readUInt32BE(16), media.readUInt32BE(20)],
+      [1080, 1620],
+      'the whole «Comprobante de cita» ticket, not the bare QR',
+    );
     assert.equal(confirmation.body.fileName, `ticket-${res.body.appointment.bookingCode}.png`);
     assert.match(confirmation.body.caption, /quedó \*confirmada\*/);
     assert.match(confirmation.body.caption, /Te escribo la noche anterior para recordártela/);

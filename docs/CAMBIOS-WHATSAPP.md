@@ -327,7 +327,14 @@ Toda la regla vive en `reminderLead()` de `shared/whatsapp-messages.js`. La usan
 
 ### 5.4 Ticket QR como imagen
 
-Con «Enviar el ticket QR como imagen» encendido (por defecto), la confirmación y la reagendada salen como imagen del QR con el texto de pie (`sendImage` → `/message/sendMedia/{instancia}` de Evolution). Si el texto pasa de 1000 caracteres, sale solo el texto. El registro guarda `withImage` y el panel muestra «con ticket QR».
+Con «Enviar el ticket QR como imagen» encendido (por defecto), la confirmación y la reagendada salen como imagen del ticket con el texto de pie (`sendImage` → `/message/sendMedia/{instancia}` de Evolution). Si el texto pasa de 1000 caracteres, sale solo el texto. El registro guarda `withImage` y el panel muestra «con ticket QR».
+
+Desde el 11 dic 2026 la imagen es el **«Comprobante de cita»** completo, el mismo de «Descargar ticket»: logo, nombre del negocio, QR, código, nombre, servicio, fecha, hora y la cuenta de Instagram, con los colores de Configuración. Antes salía solo el QR cuadrado.
+
+- El dibujo está una sola vez en `shared/ticket-draw.js`. El navegador lo pinta en un `<canvas>` (`src/lib/ticket-image.js`) y el servidor en `@napi-rs/canvas` (`server/lib/ticket-image.js`), con Inter y Playfair Display guardadas en `server/assets/fonts` (licencia OFL).
+- `next.config.mjs` copia esas fuentes y `public/logo.png` a la función de la API (`outputFileTracingIncludes`) y deja `@napi-rs/canvas` como paquete externo.
+- Si el ticket no se puede dibujar (falta el módulo nativo o una fuente), sale el QR solo, como antes. Nunca frena la confirmación.
+- El logo subido en Configuración se usa tal cual; un logo remoto (`https://…`) no se descarga y el círculo queda fuera.
 
 ### 5.5 «Enviar todos» y tarjetas con la cita
 

@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-10
+- Última actualización: 2026-12-11
 - Código de referencia: `main` @ `c4cc5f3` (PR #15, 2026-12-09) · 120 pruebas en verde según el PR #15 · antes: `de84743` (PR #12)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -270,6 +270,14 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-11 · WhatsApp manda el ticket completo, no solo el QR (rama `feat/whatsapp-ticket-elegante`)
+- Qué cambió: la confirmación y la reagendada por WhatsApp llevan la imagen del «Comprobante de cita» (logo, QR, código, nombre, servicio, fecha, hora, Instagram), igual a «Descargar ticket».
+- Por qué: orden de Tiago: el QR cuadrado solo se veía feo; la clienta debe recibir el ticket bonito directo en WhatsApp.
+- Regla para otros sistemas: una imagen que existe en el navegador y en el servidor se dibuja una sola vez en `shared/` sobre la API de Canvas 2D; el servidor usa `@napi-rs/canvas` con las fuentes del sitio guardadas en el repo y trazadas a la función. Si el dibujo falla, se manda lo de antes: una imagen bonita nunca frena un mensaje.
+- Archivos: `shared/ticket-draw.js`, `src/lib/ticket-image.js`, `server/lib/ticket-image.js`, `server/assets/fonts/`, `server/services/notification.service.js` (`ticketImageFor`), `next.config.mjs`.
+- Pruebas: `server/test/ticket-image.test.js` y `confirms with the ticket as an image…` (mide 1080 × 1620).
+- Trampa: las fuentes y el logo por defecto se leen del disco en la función; sin `outputFileTracingIncludes` no llegan a Vercel y sale el QR solo.
 
 ### 2026-12-10 · El cron de WhatsApp pasa de GitHub Actions a cron-job.org (PR #21)
 - Qué cambió: se borró `.github/workflows/whatsapp-cron.yml`. Dos trabajos en cron-job.org: `GET /api/cron/whatsapp` cada 10 min con `Authorization: Bearer CRON_SECRET`, y `GET` a la raíz de Evolution cada 5 min. La ruta de la app no cambió.

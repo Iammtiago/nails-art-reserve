@@ -16,6 +16,8 @@ import { REMINDER_MIN_MINUTES_LEFT, TEMPLATE_MAX_CHARS, reminderLead, renderMess
 import { env } from '../config/env.js';
 import { currentInstant } from '../lib/clock.js';
 import { AppError, isDuplicateKey, notFound, unprocessable } from '../lib/errors.js';
+import { verificationUrl } from '../lib/qr.js';
+import { renderTicketPng } from '../lib/ticket-image.js';
 import { EvolutionError, connectionState, instanceInfo, sendImage, sendText, whatsappConfigured } from '../lib/evolution.js';
 import { Appointment, Notification } from '../models/index.js';
 import { businessNow, getSettingsDoc, notificationPrefs } from './settings.service.js';
@@ -90,15 +92,26 @@ function buildText(kind, appointment, { settings, prefs, now }) {
   });
 }
 
-// The confirmation and the reschedule notice carry her QR ticket (same code, same ticket).
+// The confirmation and the reschedule notice carry her ticket: the same «Comprobante de cita»
+// image as «Descargar ticket» (logo, QR, code, name, service, date and time). If it cannot be
+// drawn, the plain QR goes instead, as before 2026-12-11.
 const TICKET_KINDS = new Set(['confirmation', 'rescheduled']);
 const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 
-/** The QR ticket to attach, or null (switched off, no QR, or a text too long for a caption). */
-function ticketImageFor(kind, appointment, prefs, text) {
+/** The ticket image to attach, or null (switched off, no QR, or a text too long for a caption). */
+async function ticketImageFor(kind, appointment, prefs, text, settings) {
   if (!TICKET_KINDS.has(kind) || !prefs.ticketImage || text.length > TEMPLATE_MAX_CHARS) return null;
-  const match = PNG_DATA_URL.exec(appointment?.qrDataUrl || '');
-  return match ? { base64: match[1], mimetype: 'image/png', fileName: `ticket-${appointment.bookingCode}.png` } : null;
+  const qr = PNG_DATA_URL.exec(appointment?.qrDataUrl || '');
+  if (!qr) return null;
+  const { appUrl } = env();
+  const ticket = await renderTicketPng({
+    appointment,
+    settings,
+    qrText: appUrl ? verificationUrl(appUrl, appointment.bookingCode) : '',
+    qrDataUrl: appointment.qrDataUrl,
+  });
+  const base64 = ticket ? ticket.toString('base64') : qr[1];
+  return { base64, mimetype: 'image/png', fileName: `ticket-${appointment.bookingCode}.png` };
 }
 
 /** Until when a message is worth sending. */
@@ -210,7 +223,7 @@ async function deliver(notificationId, { timeoutMs = SEND_TIMEOUT_MS, deadline, 
       // The panel may have corrected her number: never send it to the old one.
       phone = appointment.clientPhone || phone;
       const clientName = appointment.clientName || claimed.clientName;
-      image = ticketImageFor(claimed.kind, appointment, prefs, text);
+      image = await ticketImageFor(claimed.kind, appointment, prefs, text, settings);
       const withImage = Boolean(image);
       if (text !== claimed.text || phone !== claimed.phone || clientName !== claimed.clientName || withImage !== Boolean(claimed.withImage)) {
         // The panel shows what was really sent, and to whom.

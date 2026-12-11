@@ -24,6 +24,7 @@
     "seed:demo": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/seed-demo.js"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^0.1.100",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "express": "^5.3.0",

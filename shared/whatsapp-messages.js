@@ -8,12 +8,16 @@ import { toMinutes } from './time.js';
 // When the reminder goes out:
 // - 'eveningBefore': the evening before the appointment at `reminderTime` (Tiago, 2026-12-10:
 //   «el día anterior en la noche, 7 de la noche»). If that moment was already past when she booked,
-//   it goes EVENING_FALLBACK_MINUTES before instead, never earlier than FALLBACK_EARLIEST.
+//   it goes sameDayLead(prefs) before instead (the «¿Cuánto antes?» of the panel, Tiago 2026-12-11:
+//   «si la cita es de hoy, lo envías 2 horas antes», 1 h 30 in his panel), never earlier than
+//   FALLBACK_EARLIEST.
 // - 'before': `reminderMinutes` before the start.
 export const REMINDER_MODES = Object.freeze(['eveningBefore', 'before']);
 export const REMINDER_MINUTES_OPTIONS = Object.freeze([30, 60, 90, 120, 180, 360, 720, 1440]);
 export const REMINDER_TIME_OPTIONS = Object.freeze(['16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00']);
-export const EVENING_FALLBACK_MINUTES = 120;
+// The same-day reminder of the evening mode: at most 3 hours before (longer would be the evening again).
+export const SAME_DAY_OPTIONS = Object.freeze([30, 60, 90, 120, 180]);
+export const SAME_DAY_MAX_MINUTES = 180;
 export const FALLBACK_EARLIEST = '07:00';
 
 // Messages whose text Karen can rewrite from the panel. An empty template means the original text.
@@ -35,6 +39,13 @@ export const DEFAULT_NOTIFICATIONS = Object.freeze({
   dailyAgenda: true,
   templates: Object.freeze({ confirmation: '', reminder: '', rescheduled: '', cancelled: '' }),
 });
+
+/** Minutes before the start of the same-day reminder in the evening mode (booked after the evening). */
+export function sameDayLead(prefs) {
+  const minutes = Number(prefs?.reminderMinutes);
+  const value = Number.isFinite(minutes) && minutes > 0 ? minutes : DEFAULT_NOTIFICATIONS.reminderMinutes;
+  return Math.min(value, SAME_DAY_MAX_MINUTES);
+}
 
 /** Stored preferences with every default filled in (older documents miss the newer fields). */
 export function withDefaultPrefs(stored) {
@@ -79,7 +90,7 @@ export function reminderLead({ minutesLeft, minutesSinceBooked = 0, timeSlot, pr
   if (toldAtBooking && notice > start) return null;
   // The evening was already past (or too close) when she booked: a reminder a little before, but
   // never in the small hours.
-  const fallback = EVENING_FALLBACK_MINUTES;
+  const fallback = sameDayLead(prefs);
   if (start - fallback < toMinutes(FALLBACK_EARLIEST)) return null;
   return fits(fallback) ? fallback : null;
 }
@@ -91,7 +102,8 @@ export function willGetReminder(p) {
 
 /** «la noche anterior» / «1 hora antes»: when the reminder goes out, for the texts and the panel. */
 export function reminderWhen(prefs, lead) {
-  if (prefs?.reminderMode === 'eveningBefore' && (lead === null || lead === undefined || lead > EVENING_FALLBACK_MINUTES)) {
+  // The evening lead is always longer than the same-day one (10 h or more against 3 h at most).
+  if (prefs?.reminderMode === 'eveningBefore' && (lead === null || lead === undefined || lead > SAME_DAY_MAX_MINUTES)) {
     return 'la noche anterior';
   }
   return `${humanizeMinutes(lead ?? prefs?.reminderMinutes ?? DEFAULT_NOTIFICATIONS.reminderMinutes)} antes`;

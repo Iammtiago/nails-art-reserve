@@ -24,6 +24,15 @@ function minutesLabel(value) {
   return value === 1440 ? '1 día antes' : `${humanizeMinutes(value)} antes`;
 }
 
+/** Short, for the narrow «Reservó después de esa hora» select: «1 h 30 min antes». */
+function shortLabel(value) {
+  const h = Math.floor(value / 60);
+  const m = value % 60;
+  if (!h) return `${m} min antes`;
+  if (!m) return `${h} ${h === 1 ? 'hora' : 'horas'} antes`;
+  return `${h} h ${m} min antes`;
+}
+
 /** «Guardando…» / «Cambios guardados» for settings that save on their own. */
 export function SaveStatus({ status }) {
   return (
@@ -79,7 +88,7 @@ export function ReminderTiming({ prefs, onChange, disabled = false }) {
               <Select {...p} value={sameDay} disabled={disabled} onChange={(event) => onChange('reminderMinutes', Number(event.target.value))}>
                 {SAME_DAY_OPTIONS.map((value) => (
                   <option key={value} value={value}>
-                    {minutesLabel(value)}
+                    {shortLabel(value)}
                   </option>
                 ))}
               </Select>

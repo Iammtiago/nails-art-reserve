@@ -424,15 +424,46 @@ function noticeWaiting(appointment) {
   });
 }
 
-/** Did the confirmation (or the notice of her last move) for this date and time reach her? */
-function toldWhenBooked(appointment) {
-  return Notification.exists({
-    appointmentId: appointment._id,
-    kind: { $in: ['confirmation', 'rescheduled'] },
-    status: 'sent',
-    appointmentDate: appointment.date,
-    appointmentTime: appointment.timeSlot,
-  });
+/** The confirmation (or the notice of her last move) for this date and time that reached her, if any. */
+function sentNotice(appointment) {
+  return Notification.findOne(
+    {
+      appointmentId: appointment._id,
+      kind: { $in: ['confirmation', 'rescheduled'] },
+      status: 'sent',
+      appointmentDate: appointment.date,
+      appointmentTime: appointment.timeSlot,
+    },
+    { sentAt: 1 },
+  )
+    .sort({ sentAt: -1 })
+    .lean();
+}
+
+/** Minutes from when the notice went out to the appointment start (null when unknown). */
+function noticeAhead(notice, appointment, now) {
+  const at = new Date(notice?.sentAt).getTime();
+  if (!notice || Number.isNaN(at)) return null;
+  const since = Math.max(0, Math.floor(currentInstant().getTime() / 60_000) - Math.floor(at / 60_000));
+  return minutesUntil(appointment, now) + since;
+}
+
+/**
+ * Did her confirmation (or change notice) reach her before the appointment day, i.e. that night?
+ * One that went out late, on the day itself (after an outage), does not replace the day's reminder.
+ */
+async function toldWhenBooked(appointment, now) {
+  const ahead = noticeAhead(await sentNotice(appointment), appointment, now);
+  return ahead !== null && ahead > toMinutes(appointment.timeSlot);
+}
+
+/** Did her confirmation (or change notice) go out today (business day)? */
+async function toldToday(appointment, now) {
+  const notice = await sentNotice(appointment);
+  const ahead = noticeAhead(notice, appointment, now);
+  if (ahead === null) return false;
+  // Minutes since it went out, compared with minutes since today's midnight.
+  return ahead - minutesUntil(appointment, now) <= now.minutes;
 }
 
 /**
@@ -451,7 +482,7 @@ async function reminderLeadFor(appointment, prefs, now) {
   if (lead !== null) return lead;
   const fallback = reminderLead(timing);
   if (fallback === null) return null;
-  return (await toldWhenBooked(appointment)) ? null : fallback;
+  return (await toldWhenBooked(appointment, now)) ? null : fallback;
 }
 
 /**
@@ -477,6 +508,12 @@ async function queueDueReminders({ settings, prefs, now, onlyDate = null, anyTim
     // Sent ahead of its hour: not while her confirmation (or change notice) still waits. That notice
     // goes out in the same batch and is her reminder; the job keeps the usual one (and its promise).
     if (anyTime && (await noticeWaiting(appointment))) continue;
+    // Her confirmation already went out today (e.g. this same button a moment ago) and promised a
+    // reminder later: the job keeps that one. A second tap never sends another now.
+    if (anyTime && (await toldToday(appointment, now))) {
+      const usual = await reminderLeadFor(appointment, prefs, now);
+      if (usual !== null && left > usual) continue;
+    }
     if (dryRun) {
       if (await Notification.exists({ key: keyFor('reminder', appointment) })) continue;
       if ((await noticeWithheld(appointment)) || (await tooManyNotices(appointment.clientPhone))) continue;
@@ -786,19 +823,38 @@ const RECENT_LIMIT = 30;
  * and only read as noise.
  */
 async function recentForPanel(sendableIds) {
+  // The filter runs in the query, before the limit: however many hidden rows there are, the list
+  // still shows the latest RECENT_LIMIT visible ones.
   const rows = await Notification.aggregate([
     { $addFields: { lastActivity: { $ifNull: ['$sentAt', '$createdAt'] } } },
     { $sort: { lastActivity: -1, _id: -1 } },
-    { $limit: RECENT_LIMIT * 2 },
-    { $project: { lastActivity: 0 } },
+    {
+      $lookup: {
+        from: Appointment.collection.name,
+        localField: 'appointmentId',
+        foreignField: '_id',
+        pipeline: [{ $project: { status: 1 } }],
+        as: 'forPanel',
+      },
+    },
+    {
+      // A message for an appointment cancelled before it could go out: it will never go out (the
+      // «cancelada» notice itself stays, and so does one that may have arrived).
+      $match: {
+        $nor: [
+          {
+            kind: { $ne: 'cancelled' },
+            status: { $ne: 'sent' },
+            $or: [{ status: { $ne: 'failed' } }, { uncertain: { $ne: true } }],
+            'forPanel.status': APPOINTMENT_STATUS.CANCELLED,
+          },
+        ],
+      },
+    },
+    { $limit: RECENT_LIMIT },
+    { $project: { lastActivity: 0, forPanel: 0 } },
   ]);
-  const items = await serializeForPanel(rows, sendableIds);
-  return items.filter((m) => !neverSentForCancelled(m)).slice(0, RECENT_LIMIT);
-}
-
-/** A message for an appointment cancelled before it could go out (the «cancelada» notice itself stays). */
-function neverSentForCancelled(m) {
-  return m.kind !== 'cancelled' && m.status !== 'sent' && !m.uncertain && m.appointment?.status === APPOINTMENT_STATUS.CANCELLED;
+  return serializeForPanel(rows, sendableIds);
 }
 
 /** Status, preferences, counters and the latest messages for the «WhatsApp» section. */

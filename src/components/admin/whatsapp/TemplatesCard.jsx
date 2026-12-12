@@ -6,11 +6,11 @@ import { formatTime } from '@shared/format.js';
 import { addDays, toMinutes } from '@shared/time.js';
 import {
   DEFAULT_TEMPLATES,
-  EVENING_FALLBACK_MINUTES,
   SAMPLE_APPOINTMENT,
   TEMPLATE_FIELDS,
   TEMPLATE_MAX_CHARS,
   reminderWhen,
+  sameDayLead,
   renderMessage,
 } from '@shared/whatsapp-messages.js';
 import { ConfigCard } from '@/components/admin/config/ConfigCard';
@@ -84,7 +84,7 @@ export function TemplatesCard({ businessName, logoUrl, prefs, onChange, delay, c
     confirmation: `Sale apenas se agenda la cita, en la página o desde el panel${prefs.ticketImage ? ', con la imagen del ticket QR' : ''}.`,
     reminder:
       prefs.reminderMode === 'eveningBefore'
-        ? `Sale la noche anterior a las ${formatTime(prefs.reminderTime)}. Si reservó después de esa hora, sale ${reminderWhen(prefs, EVENING_FALLBACK_MINUTES)}.`
+        ? `Sale la noche anterior a las ${formatTime(prefs.reminderTime)}. Si reservó después de esa hora, sale ${reminderWhen(prefs, sameDayLead(prefs))}.`
         : `Sale ${reminderWhen(prefs, prefs.reminderMinutes)} de la cita.`,
     rescheduled: `Sale cuando la cita cambia de día u hora${prefs.ticketImage ? ', con la imagen del ticket QR' : ''}.`,
     cancelled: 'Sale cuando la cita se cancela.',

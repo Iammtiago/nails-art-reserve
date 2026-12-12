@@ -271,6 +271,14 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ## 13. Registro de cambios lógicos
 
+### 2026-12-11 · «Noche anterior» y «mismo día» juntos; el respaldo es el del panel (rama `fix/recordatorio-noche-y-mismo-dia`)
+
+- **Síntoma (Tiago, 20:16):** las citas de mañana no recibieron el aviso de las 7 p. m. El código y los cron estaban bien: el panel estaba en «Un rato antes · 1 h 30», que es excluyente con «La noche anterior». Tiago creía que el 1 h 30 era el respaldo del mismo día.
+- **Regla nueva:** en «La noche anterior», quien reserva después de esa hora recibe el recordatorio el mismo día `reminderMinutes` antes, el valor del panel, con un máximo de 3 horas (`sameDayLead`, `SAME_DAY_OPTIONS`). Antes eran 2 horas fijas (`EVENING_FALLBACK_MINUTES`, ya no existe). Siguen las reglas de antes: nunca antes de las 7:00, 30 min de margen y nada el mismo día si la confirmación le llegó esa noche.
+- **Panel:** el modo «La noche anterior» muestra dos campos: la hora del aviso de la noche y «Reservó después de esa hora».
+- **Trampa:** `reminderWhen` distingue «la noche anterior» de «X antes» porque el aviso de la noche siempre es mayor de 3 horas. Si alguien sube `SAME_DAY_MAX_MINUTES`, hay que revisar esa comparación.
+- Pruebas: +4 en `whatsapp.test.js`: 1 h 30 el mismo día, la noche sin repetir, cambio de modo a las 8:20 p. m. y tope de 3 horas.
+
 ### 2026-12-11 · Sin recordatorio el mismo día si reservó anoche; WhatsApp vigilado (rama `fix/evolution-y-recordatorio`)
 - Qué cambió:
   - Con el modo «noche anterior», quien reserva el día antes, después de la hora del recordatorio, ya no recibe el «2 horas antes» el día de la cita si su confirmación (o el aviso del cambio) le llegó esa noche. A las 6:00 cuenta como confirmada («reservó anoche»).

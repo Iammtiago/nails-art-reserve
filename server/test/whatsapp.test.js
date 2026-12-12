@@ -1031,12 +1031,19 @@ describe('abuse limits', () => {
 
 // ---------- 2026-12-10: evening reminder, ticket image, templates and «Enviar todos» ----------
 
-/** The defaults Karen gets: reminder the evening before at 7 p.m., confirmation with the QR ticket. */
-async function useDefaultPrefs() {
+/** Reminder the evening before at 7 p.m. (2 hours before when booked after it), confirmation with the QR ticket. */
+async function useDefaultPrefs({ sameDay = 120 } = {}) {
   const { Settings } = await import('../models/index.js');
   await Settings.updateOne(
     { key: 'main' },
-    { $set: { 'notifications.reminderMode': 'eveningBefore', 'notifications.reminderTime': '19:00', 'notifications.ticketImage': true } },
+    {
+      $set: {
+        'notifications.reminderMode': 'eveningBefore',
+        'notifications.reminderTime': '19:00',
+        'notifications.reminderMinutes': sameDay,
+        'notifications.ticketImage': true,
+      },
+    },
   );
 }
 
@@ -1151,6 +1158,71 @@ describe('evening reminder and QR ticket image', () => {
     await at('2026-11-21T16:03:00.000Z'); // Saturday 12:03
     assert.equal((await cron()).body.remindersQueued, 1);
     assert.match(sends()[0].body.text, /Hoy a las \*2:00 p\. m\.\*/);
+  });
+
+  it('Tiago\'s panel (7 p.m., 1 h 30 on the day): booked the same day, reminded 1 h 30 before', async () => {
+    await useDefaultPrefs({ sameDay: 90 });
+    const agent = await loginAgent();
+    await at('2026-11-21T13:00:00.000Z'); // Saturday 09:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '14:00', clientName: 'Hoy Mismo', clientPhone: '04121112255',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(textOf(sends()[0]), /Te escribo 1 hora y 30 minutos antes para recordártela/);
+    await backdate('2026-11-21T13:00:00.000Z');
+    evo.calls = [];
+    await at('2026-11-21T16:20:00.000Z'); // 12:20: 1 h 40 left
+    assert.equal((await cron()).body.remindersQueued, 0);
+    await at('2026-11-21T16:33:00.000Z'); // 12:33: 1 h 27 left
+    assert.equal((await cron()).body.remindersQueued, 1);
+    assert.match(sends()[0].body.text, /Hoy a las \*2:00 p\. m\.\*/);
+  });
+
+  it('Tiago\'s panel: an appointment for tomorrow is reminded at 7 p.m. today, and not again 1 h 30 before', async () => {
+    await useDefaultPrefs({ sameDay: 90 });
+    const res = await book(booking()); // Saturday 10:30, booked on Monday
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(textOf(sends()[0]), /Te escribo la noche anterior para recordártela/);
+    await backdate();
+    evo.calls = [];
+    await at('2026-11-20T23:03:00.000Z'); // Friday 19:03
+    assert.equal((await cron()).body.remindersQueued, 1);
+    assert.match(sends()[0].body.text, /Te recordamos tu cita de \*mañana\*/);
+    await at('2026-11-21T13:03:00.000Z'); // Saturday 09:03, 1 h 27 before
+    assert.equal((await cron()).body.remindersQueued, 0);
+    assert.equal(sends().length, 1);
+  });
+
+  it('switched to «la noche anterior» after 7 p.m.: tomorrow\'s reminders go out at the next run', async () => {
+    const { Settings } = await import('../models/index.js');
+    await Settings.updateOne({ key: 'main' }, { $set: { 'notifications.reminderMode': 'before', 'notifications.reminderMinutes': 90 } });
+    const res = await book(booking()); // Saturday 10:30, booked on Monday
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    await backdate();
+    evo.calls = [];
+    await at('2026-11-20T23:03:00.000Z'); // Friday 19:03, «un rato antes»: nothing tonight
+    assert.equal((await cron()).body.remindersQueued, 0);
+    await useDefaultPrefs({ sameDay: 90 });
+    await at('2026-11-21T00:20:00.000Z'); // Friday 20:20
+    assert.equal((await cron()).body.remindersQueued, 1);
+    assert.match(sends()[0].body.text, /Te recordamos tu cita de \*mañana\*/);
+  });
+
+  it('the same-day reminder of the evening mode is never more than 3 hours before', async () => {
+    await useDefaultPrefs({ sameDay: 1440 }); // left over from «un rato antes: 1 día antes»
+    const agent = await loginAgent();
+    await at('2026-11-21T12:00:00.000Z'); // Saturday 08:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '16:00', clientName: 'Tope Tres', clientPhone: '04121112244',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    assert.match(textOf(sends()[0]), /Te escribo 3 horas antes para recordártela/);
+    await backdate('2026-11-21T12:00:00.000Z');
+    evo.calls = [];
+    await at('2026-11-21T15:50:00.000Z'); // 11:50
+    assert.equal((await cron()).body.remindersQueued, 0);
+    await at('2026-11-21T17:03:00.000Z'); // 13:03
+    assert.equal((await cron()).body.remindersQueued, 1);
   });
 
   it('the settings accept the evening mode and its hour, and refuse anything else', async () => {

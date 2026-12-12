@@ -308,10 +308,14 @@ En **Configuración → Recordatorio por WhatsApp** o en **WhatsApp → Mensajes
 
 | Modo | Valor guardado | Qué hace |
 |---|---|---|
-| La noche anterior (por defecto) | `reminderMode: 'eveningBefore'`, `reminderTime: '19:00'` | Sale el día antes a la hora elegida, entre 4:00 p. m. y 9:00 p. m., cada media hora |
-| Un rato antes | `reminderMode: 'before'`, `reminderMinutes` | 30 min, 1 h, 1 h 30, 2 h, 3 h, 6 h, 12 h o 1 día antes |
+| La noche anterior (por defecto) | `reminderMode: 'eveningBefore'`, `reminderTime: '19:00'`, `reminderMinutes` | Cita de mañana: sale hoy a la hora elegida, entre 4:00 p. m. y 9:00 p. m., cada media hora. Reservó después de esa hora: sale el mismo día `reminderMinutes` antes (30 min a 3 h) |
+| Un rato antes | `reminderMode: 'before'`, `reminderMinutes` | 30 min, 1 h, 1 h 30, 2 h, 3 h, 6 h, 12 h o 1 día antes. **Nunca sale la noche anterior** |
 
-Si la clienta reserva **el mismo día** de la cita, el recordatorio sale **2 horas antes**, nunca antes de las 7:00 a. m. Si tampoco cabe, no hay recordatorio. Si reserva **la noche anterior**, después de la hora del recordatorio, no le llega nada el día de la cita si la confirmación (o el aviso del cambio) le llegó esa noche: ese fue su recordatorio (orden de Tiago, 11 dic 2026). Si no le llegó (confirmaciones apagadas, límite contra abusos o WhatsApp caído), recibe el de 2 horas antes como siempre. Un recordatorio solo se programa si la reserva se hizo al menos 30 minutos antes de la hora de envío.
+Los dos modos son excluyentes: con «Un rato antes» no sale nada a las 7 p. m. Eso pasó el 11 dic 2026: el panel quedó en «Un rato antes · 1 h 30» y las citas del 12 no recibieron el aviso de la noche. Desde ese día el modo «La noche anterior» trae su propio «Reservó después de esa hora» (Tiago: 1 h 30), así las dos reglas viven juntas.
+
+Si la clienta reserva **el mismo día** de la cita, el recordatorio sale **`reminderMinutes` antes** (máximo 3 horas; antes del 11 dic 2026 eran 2 horas fijas), nunca antes de las 7:00 a. m. Si tampoco cabe, no hay recordatorio. Si reserva **la noche anterior**, después de la hora del recordatorio, no le llega nada el día de la cita si la confirmación (o el aviso del cambio) le llegó esa noche: ese fue su recordatorio (orden de Tiago, 11 dic 2026). Si no le llegó (confirmaciones apagadas, límite contra abusos o WhatsApp caído), recibe el del mismo día como siempre. Un recordatorio solo se programa si la reserva se hizo al menos 30 minutos antes de la hora de envío.
+
+Si Karen cambia a «La noche anterior» cuando la hora ya pasó (por ejemplo a las 8:20 p. m.), los recordatorios de mañana salen en la próxima corrida del trabajo, sin esperar al día siguiente.
 
 Toda la regla vive en `reminderLead()` de `shared/whatsapp-messages.js`. La usan el trabajo programado para encolar y la confirmación para prometer («🔔 Te escribo la noche anterior para recordártela.»), así nunca se contradicen. El recordatorio de la noche anterior abre con «Te recordamos tu cita de *mañana*».
 

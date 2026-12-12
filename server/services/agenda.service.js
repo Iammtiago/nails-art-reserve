@@ -282,7 +282,7 @@ async function quietState(appointment, { reminder, prefs, now }) {
   if (!prefs.reminders) return { status: 'review', reason: REASONS.not_asked };
   const left = minutesUntil(appointment, now);
   const lead = await reminderLeadFor(appointment, prefs, now);
-  // In the evening mode a reminder still to come today is the 2-hours-before one: same-day booking.
+  // In the evening mode a reminder still to come today is the same-day one (sameDayLead): same-day booking.
   const fresh = lead === null || (prefs.reminderMode === 'eveningBefore' && left > lead);
   if (!fresh) return { status: 'review', reason: left > lead ? REASONS.reminder_later : REASONS.reminder_missing };
   if (appointment.rescheduledAt && appointment.rescheduledBy === 'admin') return { status: 'review', reason: REASONS.moved_by_salon };

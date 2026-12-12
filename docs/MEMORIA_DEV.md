@@ -3,7 +3,7 @@
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
 - Última actualización: 2026-12-11
-- Código de referencia: `main` @ `c4cc5f3` (PR #15, 2026-12-09) · 120 pruebas en verde según el PR #15 · antes: `de84743` (PR #12)
+- Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
 ## 0. Cómo se actualiza
@@ -270,6 +270,15 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-11 · «Enviar los de mañana», últimos mensajes y 58 pruebas de casos extremos (PR #29, #30)
+
+- **Incidente:** «Enviar todos» mandó un mes de confirmaciones pendientes, vencidas y revividas, cuando Tiago solo quería los recordatorios de mañana. **Regla para cualquier sistema:** un envío masivo nunca debe ser el botón principal. El principal va acotado («los de mañana»); el masivo pide confirmación y dice qué fechas toca (CAMBIOS-WHATSAPP §5.5).
+- **Recordatorio adelantado con el botón** (`queueDueReminders({onlyDate, anyTime})`): usa la regla de la noche anterior aunque el modo sea otro. Nunca se adelanta si su confirmación todavía espera (`noticeWaiting`) o si salió hoy y prometió uno para más tarde (`toldToday`): esa promesa la cumple el trabajo programado. `dryRun` cuenta lo mismo que envía.
+- **«Su noche anterior»** (`toldWhenBooked`) solo cuenta si la confirmación llegó **antes del día de la cita** (mira `sentAt`). Una confirmación entregada tarde, la mañana misma tras una caída, ya no le quita el recordatorio del día.
+- **Lista del panel:** el filtro de los ocultos va en el aggregate (`$lookup` + `$match`) antes del `$limit`. Filtrar después del límite dejaba la lista corta o vacía.
+- **Cómo se probó:** 3 agentes escribieron 58 pruebas de casos extremos (`server/test/whatsapp-edge-{timing,panel,send}.test.js`). Otros 3 revisaron cada falla antes de contarla como real. Encontraron 3 bugs reales, corregidos. 237/237.
+- **Trampa:** los agentes corrieron en el mismo checkout, cada uno con su propio archivo de pruebas. La opción `isolation: 'worktree'` falla si la carpeta de la sesión no es un repo git.
 
 ### 2026-12-11 · «Noche anterior» y «mismo día» juntos; el respaldo es el del panel (rama `fix/recordatorio-noche-y-mismo-dia`)
 

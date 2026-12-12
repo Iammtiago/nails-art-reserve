@@ -141,6 +141,8 @@ async function useLegacyPrefs() {
 const book = (body) => request(app).post('/api/appointments').set(CSRF).send(body);
 const moveAsClient = (id, timeSlot, date = SATURDAY) =>
   request(app).patch(`/api/appointments/${id}/reschedule`).set(CSRF).send({ phone: '04141234567', date, timeSlot });
+/** The counters of a «Enviar» answer (it also says its scope and date). */
+const pick = ({ sent, failed, skipped, remaining }) => ({ sent, failed, skipped, remaining });
 const cron = () => request(app).get('/api/cron/whatsapp').set('Authorization', `Bearer ${SECRET}`);
 
 async function at(iso) {
@@ -1328,8 +1330,8 @@ describe('«Enviar todos los pendientes»', () => {
     await Notification.updateOne({ clientName: 'Bea Luna' }, { $set: { expiresAt: new Date('2026-11-16T13:00:00.000Z') } });
 
     const agent = await loginAgent();
-    assert.deepEqual((await agent.get('/api/admin/whatsapp/pending')).body, { count: 2, enabled: true });
-    const closed = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 2);
+    const closed = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'all' });
     assert.equal(closed.status, 409, JSON.stringify(closed.body));
 
     evo.state = 'open';
@@ -1346,11 +1348,11 @@ describe('«Enviar todos los pendientes»', () => {
     assert.equal(row.appointment.status, 'confirmed');
 
     evo.calls = [];
-    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'all' });
     assert.equal(sent.status, 200, JSON.stringify(sent.body));
-    assert.deepEqual(sent.body, { sent: 2, failed: 0, skipped: 0, remaining: 0 });
+    assert.deepEqual(pick(sent.body), { sent: 2, failed: 0, skipped: 0, remaining: 0 });
     assert.equal(sends().length, 2);
-    assert.deepEqual((await agent.get('/api/admin/whatsapp/pending')).body, { count: 0, enabled: true });
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 0);
   });
 
   it('never sends one whose appointment already started, nor one that may have arrived', async () => {
@@ -1367,8 +1369,8 @@ describe('«Enviar todos los pendientes»', () => {
     const ana = overview.body.recent.find((m) => m.clientName === 'Ana Ruiz');
     assert.equal(ana.expired, true, 'shown as «no se envió a tiempo», not as pending');
     evo.calls = [];
-    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
-    assert.deepEqual(sent.body, { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'all' });
+    assert.deepEqual(pick(sent.body), { sent: 0, failed: 0, skipped: 0, remaining: 0 });
     assert.equal(sends().length, 0);
   });
 
@@ -1382,8 +1384,93 @@ describe('«Enviar todos los pendientes»', () => {
     assert.equal(off.status, 200, JSON.stringify(off.body));
     assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 0);
     evo.calls = [];
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'all' });
+    assert.deepEqual(pick(sent.body), { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sends().length, 0);
+  });
+  it('«Enviar los de mañana» (the default) sends only tomorrow\'s: her reminder now, not next week\'s confirmations', async () => {
+    const { Settings } = await import('../models/index.js');
+    // Tiago's panel on 2026-12-11: «un rato antes · 1 h 30», so nothing went out at 7 p.m.
+    await Settings.updateOne({ key: 'main' }, { $set: { 'notifications.reminderMode': 'before', 'notifications.reminderMinutes': 90 } });
+    const tomorrowOne = await book(booking()); // Saturday 10:30, booked on Monday
+    assert.equal(tomorrowOne.body.whatsapp, 'sent');
+    evo.state = 'close'; // WhatsApp down: next week's confirmation waits
+    const later = await book(booking({ date: '2026-11-25', timeSlot: '14:00', clientPhone: '04247654321', clientName: 'Bea Luna' }));
+    assert.equal(later.status, 201, JSON.stringify(later.body));
+    assert.equal(later.body.whatsapp, 'queued');
+    evo.state = 'open';
+    await backdate();
+    await at('2026-11-21T00:20:00.000Z'); // Friday 20:20
+
+    const agent = await loginAgent();
+    const summary = (await agent.get('/api/admin/whatsapp/pending')).body;
+    assert.equal(summary.count, 1, 'only Bea\'s confirmation is queued');
+    assert.deepEqual(summary.tomorrow, { date: SATURDAY, count: 1, otherDates: ['2026-11-25'] });
+    assert.deepEqual((await agent.get('/api/admin/whatsapp')).body.tomorrow, summary.tomorrow);
+
+    evo.calls = [];
     const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF);
-    assert.deepEqual(sent.body, { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    assert.deepEqual(pick(sent.body), { sent: 1, failed: 0, skipped: 0, remaining: 0 });
+    assert.equal(sent.body.scope, 'tomorrow');
+    assert.equal(sends().length, 1);
+    assert.match(textOf(sends()[0]), /Te recordamos tu cita de \*mañana\*/);
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, 1, 'Bea\'s confirmation still waits');
+
+    // Pressed again: nothing twice. The job later does not repeat her reminder 1 h 30 before either.
+    evo.calls = [];
+    assert.deepEqual(pick((await agent.post('/api/admin/whatsapp/send-pending').set(CSRF)).body), { sent: 0, failed: 0, skipped: 0, remaining: 0 });
+    await at('2026-11-21T13:03:00.000Z'); // Saturday 09:03
+    await cron();
+    assert.equal(sends().filter((c) => /recordamos|Tu cita es en/.test(textOf(c))).length, 0);
+  });
+
+  it('«Enviar los de mañana» with her confirmation still waiting: the confirmation goes, not a reminder too', async () => {
+    const { Settings } = await import('../models/index.js');
+    await Settings.updateOne({ key: 'main' }, { $set: { 'notifications.reminderMode': 'before', 'notifications.reminderMinutes': 90 } });
+    evo.state = 'close';
+    const res = await book(booking()); // Saturday 10:30, WhatsApp down: her confirmation waits
+    assert.equal(res.body.whatsapp, 'queued');
+    evo.state = 'open';
+    await backdate();
+    await at('2026-11-21T00:20:00.000Z'); // Friday 20:20
+    const agent = await loginAgent();
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.tomorrow.count, 1, 'only the confirmation');
+    evo.calls = [];
+    const sent = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'tomorrow', date: SATURDAY });
+    assert.deepEqual(pick(sent.body), { sent: 1, failed: 0, skipped: 0, remaining: 0 });
+    assert.match(textOf(sends()[0]), /quedó \*confirmada\*/);
+    assert.match(textOf(sends()[0]), /Te escribo 1 hora y 30 minutos antes/);
+    // Her promised reminder still comes, 1 h 30 before.
+    evo.calls = [];
+    await at('2026-11-21T13:03:00.000Z'); // Saturday 09:03
+    assert.equal((await cron()).body.remindersQueued, 1);
+  });
+
+  it('«Enviar los de mañana» refuses when the day changed since the button showed it', async () => {
+    await book(booking());
+    await backdate();
+    await at('2026-11-21T04:01:00.000Z'); // Saturday 00:01: «mañana» is now Sunday
+    const agent = await loginAgent();
+    evo.calls = [];
+    const res = await agent.post('/api/admin/whatsapp/send-pending').set(CSRF).send({ scope: 'tomorrow', date: SATURDAY });
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(res.body.code, 'DATE_CHANGED');
+    assert.equal(sends().length, 0);
+  });
+
+  it('«Enviar los de mañana» skips one who booked tonight and already got her confirmation', async () => {
+    const agent = await loginAgent();
+    await at('2026-11-21T00:00:00.000Z'); // Friday 20:00
+    const res = await agent.post('/api/admin/appointments').set(CSRF).send({
+      serviceKey: 'manicura', date: SATURDAY, timeSlot: '14:00', clientName: 'Noche Pérez', clientPhone: '04121112277',
+    });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    await backdate('2026-11-21T00:00:00.000Z');
+    await at('2026-11-21T00:20:00.000Z');
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.tomorrow.count, 0);
+    evo.calls = [];
+    assert.equal((await agent.post('/api/admin/whatsapp/send-pending').set(CSRF)).body.sent, 0);
     assert.equal(sends().length, 0);
   });
 });

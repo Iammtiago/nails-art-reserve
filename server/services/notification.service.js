@@ -413,6 +413,17 @@ async function noticeWithheld(appointment) {
 }
 
 /** Confirmed appointments starting soon that still need their reminder; queues them. */
+/** Is the confirmation (or the notice of her last move) for this date and time still waiting to go out? */
+function noticeWaiting(appointment) {
+  return Notification.exists({
+    appointmentId: appointment._id,
+    kind: { $in: ['confirmation', 'rescheduled'] },
+    status: { $in: ['pending', 'failed'] },
+    appointmentDate: appointment.date,
+    appointmentTime: appointment.timeSlot,
+  });
+}
+
 /** Did the confirmation (or the notice of her last move) for this date and time reach her? */
 function toldWhenBooked(appointment) {
   return Notification.exists({
@@ -443,9 +454,15 @@ async function reminderLeadFor(appointment, prefs, now) {
   return (await toldWhenBooked(appointment)) ? null : fallback;
 }
 
-async function queueDueReminders({ settings, prefs, now }) {
+/**
+ * `onlyDate` + `anyTime`: «Enviar los de mañana» from the panel. Only that day's appointments, each
+ * with the evening rule whatever the mode, and without waiting for its hour: Karen decided to send
+ * them now. `dryRun`: only counts the reminders it would queue.
+ */
+async function queueDueReminders({ settings, prefs, now, onlyDate = null, anyTime = false, dryRun = false }) {
   // The evening mode reminds up to ~32 h ahead (the evening before a late appointment).
-  const dates = [now.date, addDays(now.date, 1), addDays(now.date, 2)];
+  const dates = onlyDate ? [onlyDate] : [now.date, addDays(now.date, 1), addDays(now.date, 2)];
+  const leadPrefs = anyTime ? { ...prefs, reminderMode: 'eveningBefore' } : prefs;
   const candidates = await Appointment.find(
     { kind: { $ne: 'block' }, status: APPOINTMENT_STATUS.CONFIRMED, date: { $in: dates } },
     { qrDataUrl: 0, occupiedTicks: 0 },
@@ -455,8 +472,17 @@ async function queueDueReminders({ settings, prefs, now }) {
     if (!appointment.clientPhone) continue;
     const left = minutesUntil(appointment, now);
     // Same rule the confirmation used to promise it (too late, or booked too close to the start).
-    const lead = await reminderLeadFor(appointment, prefs, now);
-    if (lead === null || left > lead) continue;
+    const lead = await reminderLeadFor(appointment, leadPrefs, now);
+    if (lead === null || (!anyTime && left > lead)) continue;
+    // Sent ahead of its hour: not while her confirmation (or change notice) still waits. That notice
+    // goes out in the same batch and is her reminder; the job keeps the usual one (and its promise).
+    if (anyTime && (await noticeWaiting(appointment))) continue;
+    if (dryRun) {
+      if (await Notification.exists({ key: keyFor('reminder', appointment) })) continue;
+      if ((await noticeWithheld(appointment)) || (await tooManyNotices(appointment.clientPhone))) continue;
+      queued += 1;
+      continue;
+    }
     // Her confirmation (or the notice of her last move) was withheld by the cap: e.g. a burst of
     // bookings aimed at one number. Its reminder is withheld too, or the flood would only be late.
     if (await noticeWithheld(appointment)) {
@@ -515,10 +541,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * `gapMs`: pause between sends (the panel's «Enviar todos» does not fire a burst from the
  * business number, which WhatsApp may punish).
  */
-async function drainOutbox({ deadline, settings, instant = currentInstant(), limit = MAX_PER_RUN, gapMs = 0 }) {
+async function drainOutbox({ deadline, settings, instant = currentInstant(), limit = MAX_PER_RUN, gapMs = 0, match = {} }) {
   const remaining = () => deadline - currentInstant().getTime();
   const counts = { sent: 0, failed: 0, skipped: 0 };
-  const due = await Notification.find({ ...sendableQuery(settings), expiresAt: { $gt: instant } }, { _id: 1, kind: 1 })
+  const due = await Notification.find({ ...sendableQuery(settings), ...match, expiresAt: { $gt: instant } }, { _id: 1, kind: 1 })
     .sort({ expiresAt: 1 })
     .limit(limit)
     .lean();
@@ -615,8 +641,27 @@ async function sendableMessages(settings) {
 export async function pendingSummary() {
   const settings = await getSettingsDoc();
   const prefs = notificationPrefs(settings);
-  const { live, revivable } = await sendableMessages(settings);
-  return { count: live.length + revivable.length, enabled: whatsappConfigured() && prefs.whatsappEnabled };
+  const sendable = await sendableMessages(settings);
+  return {
+    count: sendable.live.length + sendable.revivable.length,
+    tomorrow: await tomorrowSummary({ settings, prefs, sendable }),
+    enabled: whatsappConfigured() && prefs.whatsappEnabled,
+  };
+}
+
+/**
+ * «Enviar los de mañana»: tomorrow's date and how many messages that button would send (those
+ * waiting for tomorrow's appointments plus the reminders it would queue). `dates`: the days of the
+ * other pending messages, so «Enviar todos» can say what it would really send.
+ */
+async function tomorrowSummary({ settings, prefs, sendable }) {
+  const now = businessNow(settings);
+  const date = addDays(now.date, 1);
+  const all = [...sendable.live, ...sendable.revivable];
+  const waiting = all.filter((n) => n.appointmentDate === date).length;
+  const reminders = prefs.reminders ? await queueDueReminders({ settings, prefs, now, onlyDate: date, anyTime: true, dryRun: true }) : 0;
+  const dates = [...new Set(all.map((n) => n.appointmentDate).filter(Boolean))].sort();
+  return { date, count: waiting + reminders, otherDates: dates.filter((d) => d !== date) };
 }
 
 /**
@@ -628,7 +673,13 @@ export async function pendingSummary() {
  *   database, so it asks for less than the job)
  * @returns {Promise<{ sent: number, failed: number, skipped: number, remaining: number }>}
  */
-export async function sendPendingNow({ startedAt = currentInstant().getTime(), budgetMs = RUN_DEADLINE_MS, gapMs = env().isTest ? 0 : SEND_GAP_MS } = {}) {
+export async function sendPendingNow({
+  startedAt = currentInstant().getTime(),
+  budgetMs = RUN_DEADLINE_MS,
+  gapMs = env().isTest ? 0 : SEND_GAP_MS,
+  scope = 'tomorrow',
+  expectedDate = null,
+} = {}) {
   const deadline = startedAt + budgetMs;
   if (!whatsappConfigured()) {
     throw new AppError(503, 'WhatsApp todavía no está conectado al servidor.', { code: 'WHATSAPP_NOT_CONFIGURED' });
@@ -651,15 +702,26 @@ export async function sendPendingNow({ startedAt = currentInstant().getTime(), b
   }
 
   const now = businessNow(settings);
-  if (prefs.reminders) await queueDueReminders({ settings, prefs, now });
+  // «Enviar los de mañana» touches only tomorrow's appointments; «Enviar todos» (asked twice in the
+  // panel) everything pending. Tiago, 2026-12-11: «Enviar todos» sent a month of confirmations.
+  const date = scope === 'all' ? null : addDays(now.date, 1);
+  // The button said «mañana» for one day; past midnight it would be another: never send that one.
+  if (date && expectedDate && expectedDate !== date) {
+    throw new AppError(409, 'Ya cambió el día. Recarga la página para ver los mensajes de mañana.', { code: 'DATE_CHANGED' });
+  }
+  const forScope = (n) => !date || n.appointmentDate === date;
+  if (prefs.reminders) {
+    if (date) await queueDueReminders({ settings, prefs, now, onlyDate: date, anyTime: true });
+    else await queueDueReminders({ settings, prefs, now });
+  }
   await settleInterrupted(currentInstant());
   const { revivable } = await sendableMessages(settings);
-  for (const n of revivable) {
+  for (const n of revivable.filter(forScope)) {
     await Notification.updateOne({ _id: n._id, status: { $in: ['pending', 'failed'] } }, { $set: { expiresAt: expiryFor(n.kind, n.appointment, now) } });
   }
-  const counts = await drainOutbox({ deadline, settings, limit: 50, gapMs });
+  const counts = await drainOutbox({ deadline, settings, limit: 50, gapMs, match: date ? { appointmentDate: date } : {} });
   const left = await sendableMessages(settings);
-  return { ...counts, remaining: left.live.length + left.revivable.length };
+  return { ...counts, scope: date ? 'tomorrow' : 'all', date, remaining: [...left.live, ...left.revivable].filter(forScope).length };
 }
 
 // ---------- panel ----------
@@ -764,6 +826,7 @@ export async function whatsappOverview() {
   ]);
   const sendableIds = new Set([...live, ...revivable].map((n) => String(n._id)));
   const recent = await recentForPanel(sendableIds);
+  const tomorrow = await tomorrowSummary({ settings, prefs: notificationPrefs(settings), sendable: { live, revivable } });
   // Everything «Enviar todos» would send, also those older than the last 30 (soonest first).
   const pendingRows = sendableIds.size
     ? await Notification.find({ _id: { $in: [...sendableIds] } }).sort({ appointmentDate: 1, appointmentTime: 1 }).limit(50).lean()
@@ -774,6 +837,7 @@ export async function whatsappOverview() {
     connection,
     prefs: notificationPrefs(settings),
     stats: { sent24h, failed24h, pending: sendableIds.size },
+    tomorrow,
     pending: await serializeForPanel(pendingRows, sendableIds),
     recent,
   };

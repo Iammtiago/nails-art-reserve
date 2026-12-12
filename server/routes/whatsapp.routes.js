@@ -29,16 +29,19 @@ whatsappRouter.get('/pending', async (_req, res) => {
   res.json(await pendingSummary());
 });
 
-// POST /api/admin/whatsapp/send-pending — sends the pending messages now, a few seconds apart.
-// Answers { sent, failed, skipped, remaining }; the panel calls again while some remain.
+// POST /api/admin/whatsapp/send-pending — sends pending messages now, a few seconds apart.
+// Body { scope: 'tomorrow' (default: only tomorrow's appointments, reminders included) | 'all' }.
+// Answers { sent, failed, skipped, remaining, scope, date }; the panel calls again while some remain.
 whatsappRouter.post(
   '/send-pending',
   requireConfigured,
   rateLimit({ bucket: 'whatsapp-send-pending', limit: 120, windowMs: 10 * 60 * 1000, message: 'Demasiados envíos seguidos. Espera unos minutos.' }),
-  async (_req, res) => {
+  async (req, res) => {
+    const scope = req.body?.scope === 'all' ? 'all' : 'tomorrow';
+    const expectedDate = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.date || '')) ? req.body.date : null;
     // 9 s of sends: the login, the database and the connection check already used part of the
     // function's 15 s.
-    res.json(await sendPendingNow({ budgetMs: 9_000 }));
+    res.json(await sendPendingNow({ budgetMs: 9_000, scope, expectedDate }));
   },
 );
 

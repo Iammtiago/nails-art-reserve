@@ -11,8 +11,8 @@ import { useToast } from '@/components/ui/Toast';
 const MAX_ROUNDS = 12;
 
 /**
- * «Enviar todos los pendientes»: POST /api/admin/whatsapp/send-pending until nothing remains.
- * progress: { sent, failed, skipped } of the whole run while it lasts.
+ * «Enviar los de mañana» / «Enviar todos»: POST /api/admin/whatsapp/send-pending with its scope
+ * until nothing of that scope remains. progress: { sent, failed, skipped } of the whole run.
  */
 export function useSendPending({ onDone } = {}) {
   const { handleError } = useAdmin();
@@ -27,7 +27,8 @@ export function useSendPending({ onDone } = {}) {
     };
   }, []);
 
-  const sendAll = useCallback(async () => {
+  // `date`: the «mañana» the button showed; the server refuses if the day changed meanwhile.
+  const send = useCallback(async (scope = 'tomorrow', date = null) => {
     if (running) return;
     setRunning(true);
     const total = { sent: 0, failed: 0, skipped: 0 };
@@ -35,7 +36,7 @@ export function useSendPending({ onDone } = {}) {
     let remaining = 0;
     try {
       for (let round = 0; round < MAX_ROUNDS; round += 1) {
-        const result = await apiPost('/api/admin/whatsapp/send-pending');
+        const result = await apiPost('/api/admin/whatsapp/send-pending', date ? { scope, date } : { scope });
         total.sent += Number(result?.sent) || 0;
         total.failed += Number(result?.failed) || 0;
         total.skipped += Number(result?.skipped) || 0;
@@ -48,7 +49,7 @@ export function useSendPending({ onDone } = {}) {
       if (total.sent) toast.success(`${pluralize(total.sent, 'mensaje enviado', 'mensajes enviados')}.`);
       if (total.failed) toast.error(`${pluralize(total.failed, 'mensaje falló', 'mensajes fallaron')}. Revisa el motivo en cada uno.`);
       if (!total.sent && !total.failed) toast.info(total.skipped ? 'Ya no hacía falta enviarlos: sus citas cambiaron.' : 'No había mensajes por enviar.');
-      else if (remaining && !total.failed) toast.info(`Quedan ${remaining} por enviar. Vuelve a tocar «Enviar todos».`);
+      else if (remaining && !total.failed) toast.info(`Quedan ${remaining} por enviar. Vuelve a tocar el botón.`);
     } catch (error) {
       handleError(error);
     } finally {
@@ -57,5 +58,5 @@ export function useSendPending({ onDone } = {}) {
     }
   }, [running, toast, handleError, onDone]);
 
-  return { sendAll, running, progress };
+  return { send, running, progress };
 }

@@ -52,8 +52,8 @@ function WhatsAppStats({ state, connection, stats }) {
 }
 
 /** Everything «Enviar todos» would send, with each appointment in view, and the button itself. */
-function PendingCard({ items, count, connected, timezone, today, retryingId, onRetry, onSent }) {
-  if (!count) return null;
+function PendingCard({ items, count, tomorrow, connected, timezone, today, retryingId, onRetry, onSent }) {
+  if (!count && !tomorrow?.count) return null;
   return (
     <section id="por-enviar" aria-labelledby="por-enviar-titulo" className="glass enter scroll-mt-24 mb-4 p-4 sm:mb-5 sm:p-6">
       <div className="mb-4 flex items-start gap-3">
@@ -67,7 +67,7 @@ function PendingCard({ items, count, connected, timezone, today, retryingId, onR
           <p className="mt-1 text-sm text-ink-2">Mensajes que todavía no le llegan a la clienta, con su cita.</p>
         </div>
       </div>
-      <SendPendingBar count={count} connected={connected} onDone={onSent} className="mb-4" />
+      <SendPendingBar count={count} tomorrow={tomorrow} connected={connected} onDone={onSent} className="mb-4" />
       <MessageList items={items} timezone={timezone} today={today} retryingId={retryingId} onRetry={onRetry} />
     </section>
   );
@@ -141,6 +141,7 @@ export function WhatsAppPanel({ data, setData, refresh }) {
       <PendingCard
         items={pending}
         count={Number(data.stats?.pending) || pending.length}
+        tomorrow={data.tomorrow}
         connected={connected}
         timezone={settings?.timezone}
         today={today}

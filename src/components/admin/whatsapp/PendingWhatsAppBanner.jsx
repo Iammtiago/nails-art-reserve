@@ -8,7 +8,7 @@ import { SendPendingBar } from './SendPendingBar';
 const REFRESH_MS = 60_000;
 
 /**
- * In Citas: shows «N mensajes de WhatsApp por enviar · Enviar todos» only when some wait.
+ * In Citas: shows the «Enviar los de mañana / Enviar todos» bar only when some wait.
  * Quiet on errors: the WhatsApp section is where problems are explained.
  */
 export function PendingWhatsAppBanner({ onSent, className = '' }) {
@@ -32,6 +32,6 @@ export function PendingWhatsAppBanner({ onSent, className = '' }) {
     onSent?.();
   }, [load, onSent]);
 
-  if (!summary?.enabled || !summary.count) return null;
-  return <SendPendingBar count={summary.count} onDone={onDone} linkToWhatsApp className={`enter mb-4 ${className}`} />;
+  if (!summary?.enabled || !(summary.count || summary.tomorrow?.count)) return null;
+  return <SendPendingBar count={summary.count} tomorrow={summary.tomorrow} onDone={onDone} linkToWhatsApp className={`enter mb-4 ${className}`} />;
 }

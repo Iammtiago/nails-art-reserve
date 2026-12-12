@@ -590,12 +590,15 @@ async function sendableMessages(settings) {
       fields,
     ).lean(),
   ]);
-  if (!stale.length) return { live, revivable: [] };
-  const appointments = await Appointment.find(
-    { _id: { $in: stale.map((n) => n.appointmentId).filter(Boolean) } },
-    { qrDataUrl: 0, occupiedTicks: 0 },
-  ).lean();
+  const ids = [...live, ...stale].map((n) => n.appointmentId).filter(Boolean);
+  const appointments = ids.length
+    ? await Appointment.find({ _id: { $in: ids } }, { qrDataUrl: 0, occupiedTicks: 0 }).lean()
+    : [];
   const byId = new Map(appointments.map((a) => [String(a._id), a]));
+  // Still in time but no longer true (cancelled or moved since it was queued): it will never go out
+  // (deliver skips it), so it is not «pending» either (Tiago, 2026-12-11).
+  const current = live.filter((n) => !n.appointmentId || stillValid(n, byId.get(String(n.appointmentId))));
+  if (!stale.length) return { live: current, revivable: [] };
   const now = businessNow(settings);
   const revivable = [];
   for (const n of stale) {
@@ -605,7 +608,7 @@ async function sendableMessages(settings) {
     if (n.kind === 'reminder' ? left < REMINDER_MIN_MINUTES_LEFT : left <= 0) continue;
     revivable.push({ ...n, appointment });
   }
-  return { live, revivable };
+  return { live: current, revivable };
 }
 
 /** How many messages «Enviar todos» would send (no call to WhatsApp: fast enough for any page). */
@@ -712,6 +715,30 @@ async function serializeForPanel(rows, sendableIds) {
   );
 }
 
+const RECENT_LIMIT = 30;
+
+/**
+ * «Últimos mensajes»: the latest activity first, by when it went out (or was queued, if it has not),
+ * so a message queued days ago and sent just now shows on top (Tiago, 2026-12-11). Without the
+ * messages that never went out because the appointment was cancelled first: they will never go out
+ * and only read as noise.
+ */
+async function recentForPanel(sendableIds) {
+  const rows = await Notification.aggregate([
+    { $addFields: { lastActivity: { $ifNull: ['$sentAt', '$createdAt'] } } },
+    { $sort: { lastActivity: -1, _id: -1 } },
+    { $limit: RECENT_LIMIT * 2 },
+    { $project: { lastActivity: 0 } },
+  ]);
+  const items = await serializeForPanel(rows, sendableIds);
+  return items.filter((m) => !neverSentForCancelled(m)).slice(0, RECENT_LIMIT);
+}
+
+/** A message for an appointment cancelled before it could go out (the «cancelada» notice itself stays). */
+function neverSentForCancelled(m) {
+  return m.kind !== 'cancelled' && m.status !== 'sent' && !m.uncertain && m.appointment?.status === APPOINTMENT_STATUS.CANCELLED;
+}
+
 /** Status, preferences, counters and the latest messages for the «WhatsApp» section. */
 export async function whatsappOverview() {
   const settings = await getSettingsDoc();
@@ -730,13 +757,13 @@ export async function whatsappOverview() {
     }
   }
   const since = new Date(currentInstant().getTime() - 24 * HOUR_MS);
-  const [recent, sent24h, failed24h, { live, revivable }] = await Promise.all([
-    Notification.find({}).sort({ createdAt: -1 }).limit(30).lean(),
+  const [sent24h, failed24h, { live, revivable }] = await Promise.all([
     Notification.countDocuments({ status: 'sent', sentAt: { $gte: since } }),
     Notification.countDocuments({ status: 'failed', updatedAt: { $gte: since } }),
     sendableMessages(settings),
   ]);
   const sendableIds = new Set([...live, ...revivable].map((n) => String(n._id)));
+  const recent = await recentForPanel(sendableIds);
   // Everything «Enviar todos» would send, also those older than the last 30 (soonest first).
   const pendingRows = sendableIds.size
     ? await Notification.find({ _id: { $in: [...sendableIds] } }).sort({ appointmentDate: 1, appointmentTime: 1 }).limit(50).lean()
@@ -748,7 +775,7 @@ export async function whatsappOverview() {
     prefs: notificationPrefs(settings),
     stats: { sent24h, failed24h, pending: sendableIds.size },
     pending: await serializeForPanel(pendingRows, sendableIds),
-    recent: await serializeForPanel(recent, sendableIds),
+    recent,
   };
 }
 

@@ -497,6 +497,39 @@ describe('scheduled job and panel', () => {
   });
 });
 
+describe('«Últimos mensajes» in the panel', () => {
+  it('shows the latest sent first and hides messages that never went out because she cancelled', async () => {
+    const { Notification } = await import('../models/index.js');
+    const agent = await loginAgent();
+
+    // Booked while WhatsApp could not send: her confirmation waits. Then she cancels.
+    evo.sendError = 'refused';
+    const res = await book(booking({ clientName: 'Cancela Antes', clientPhone: '04141239999' }));
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    const cancelled = await agent.patch(`/api/admin/appointments/${res.body.appointment.id}/cancel`).set(CSRF);
+    assert.equal(cancelled.status, 200, JSON.stringify(cancelled.body));
+    evo.sendError = null;
+    const pending = await Notification.findOne({ kind: 'confirmation', clientName: 'Cancela Antes' }).lean();
+    assert.notEqual(pending.status, 'sent');
+
+    // Queued two days ago and sent just now, against one queued and sent yesterday.
+    const old = await Notification.create({ key: 'test:old', kind: 'test', clientName: 'Viejo Recién', phone: '584141110001', text: 'a', status: 'sent', sentAt: new Date('2026-11-16T15:00:00.000Z'), expiresAt: new Date('2026-11-30T00:00:00.000Z') });
+    const yesterday = await Notification.create({ key: 'test:yesterday', kind: 'test', clientName: 'Ayer Ayer', phone: '584141110002', text: 'b', status: 'sent', sentAt: new Date('2026-11-15T15:00:00.000Z'), expiresAt: new Date('2026-11-30T00:00:00.000Z') });
+    await Notification.collection.updateOne({ _id: old._id }, { $set: { createdAt: new Date('2026-11-14T15:00:00.000Z') } });
+    await Notification.collection.updateOne({ _id: yesterday._id }, { $set: { createdAt: new Date('2026-11-15T14:59:00.000Z') } });
+
+    const { recent } = (await agent.get('/api/admin/whatsapp')).body;
+    const ids = recent.map((m) => m.id);
+    assert.ok(!ids.includes(String(pending._id)), 'never sent, appointment cancelled: hidden');
+    const overview = (await agent.get('/api/admin/whatsapp')).body;
+    assert.ok(!overview.pending.some((m) => m.id === String(pending._id)), 'not «pending» either');
+    assert.equal((await agent.get('/api/admin/whatsapp/pending')).body.count, overview.stats.pending);
+    assert.ok(!overview.pending.some((m) => m.clientName === 'Cancela Antes' && m.kind !== 'cancelled'));
+    assert.ok(recent.some((m) => m.kind === 'cancelled' && m.clientName === 'Cancela Antes'), 'the «cancelada» notice stays');
+    assert.ok(ids.indexOf(String(old._id)) < ids.indexOf(String(yesterday._id)), 'sent later shows first, even if queued earlier');
+  });
+});
+
 describe('delivery: never twice, never too slow', () => {
   it('a send that timed out is never resent by itself, only with «Reintentar»', async () => {
     evo.sendError = 'timeout';

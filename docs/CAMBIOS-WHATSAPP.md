@@ -348,6 +348,17 @@ Desde el 11 dic 2026 la imagen es el **«Comprobante de cita»** completo, el mi
 - Los «Sin confirmar» no se incluyen: siguen pidiendo «Reintentar» a mano.
 - **Revivir vencidos.** Un mensaje vencido de los últimos 14 días vuelve a salir si todavía sirve: la cita sigue igual y no ha empezado (al recordatorio le deben quedar al menos 10 minutos).
 
+**Desde el 11 dic 2026 (PR #29 y #30): «Enviar los de mañana» primero.** Un solo toque de «Enviar todos» mandó un mes de confirmaciones pendientes cuando Tiago solo quería los recordatorios de mañana. Ahora:
+
+- El botón principal es **«Enviar los de mañana (N)»**: `send-pending {scope:'tomorrow', date}`, el valor por defecto. Solo toca las citas de mañana. Encola sus recordatorios con la regla de la noche anterior, sin importar el modo ni la hora, con tres excepciones:
+  - si su confirmación todavía espera, sale esa;
+  - si la confirmación le llegó esta noche, no sale nada más;
+  - si la confirmación salió hoy y prometió un recordatorio para más tarde, lo manda el trabajo programado a su hora (un segundo toque no manda otro).
+- Si el día cambió desde que se mostró el botón (pasada la medianoche), responde `409 DATE_CHANGED`.
+- **«Enviar todos (M)»** (`scope:'all'`) queda como secundario. Antes de enviar pide confirmación y dice de qué fechas son los mensajes.
+- `GET /pending` y `GET /whatsapp` devuelven `tomorrow: { date, count, otherDates }`. `count` es exactamente lo que enviaría el botón.
+- **Últimos mensajes:** se ordenan por `sentAt` (o `createdAt` si no salió) y no muestran los mensajes de citas canceladas antes de enviarse. El filtro va en la consulta, antes del límite de 30. «Pendientes» tampoco cuenta mensajes de citas canceladas o movidas.
+
 ### 5.6 Cambios en el vencimiento
 
 La confirmación y los avisos ahora valen **hasta que empieza la cita** (antes, 6 horas). Una confirmación que sale un día tarde igual dice el día y la hora correctos.

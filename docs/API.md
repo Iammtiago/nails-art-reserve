@@ -194,14 +194,25 @@ Cuerpo `{ range, refresh? }` → `{ insight: { range, period, model, summary, fi
 
 ### Fidelidad (beta)
 
-La tarjeta no se guarda: `balance` = visitas atendidas hasta hoy (desde `rules.since`) + movimientos. `card`: `{ id, name, phone, lastVisitDate, visits, balance, required, filled, missing, canRedeem, extra }`.
+La tarjeta no se guarda. `balance` = visitas atendidas (desde `rules.since`) + `returns × returnBottles` + `referrals × referralBottles` + movimientos no anulados.
 
-- `GET /api/admin/loyalty?q=&view=all|ready&page=&limit=` → `{ items: [card], total, page, limit, pages, summary: { clients, active, ready }, rules, now }`, las más llenas primero.
-- `PUT /api/admin/loyalty/rules` `{ visitsRequired (3–20), reward, since ("" o fecha) }` → `{ rules }`.
-- `GET /api/admin/loyalty/:id` → `{ card, moves: [{ id, kind: redeem|adjust|undo, delta, reason, by, createdAt, undone }], rules, now }`.
-- `POST /api/admin/loyalty/:id/redeem` → `201`. `422 CARD_NOT_FULL`; `409 CARD_CHANGED` si dos personas entregan a la vez.
+`card`: `{ id, name, phone, lastVisitDate, balance, required, filled, missing, full, extra, options: [{ at, reward }], earned: { visits, returns, referrals }, referralGifts, referralToward, hasPrize, tickets }`.
+
+`rules`: `{ prizes: [{ at, reward }] (1–4), since, bonusSince, returnBottles (0–3), returnDays (7–90), referralBottles (0–3), referralEvery (0–20, 0 = apagado), referralReward, ticketMonths (1–12) }`.
+
+- `GET /api/admin/loyalty?q=&view=all|ready&page=&limit=` → `{ items: [card], total, page, limit, pages, summary: { clients, active, ready }, rules, now }`. `ready` = con algún premio por entregar.
+- `PUT /api/admin/loyalty/rules` recibe `rules` completo → `{ rules }`. Los tickets ya creados no cambian.
+- `GET /api/admin/loyalty/:id` → `{ card, referrals: [{ clientId, name, phone, came }], moves, rules, now }`.
 - `POST /api/admin/loyalty/:id/adjust` `{ delta (−20 a 20, no 0), reason }` → `201`. `422 NOT_ENOUGH`.
-- `POST /api/admin/loyalty/:id/moves/:moveId/undo` → `201`. Solo entregas y una vez: `409 ALREADY_UNDONE`.
+- `POST /api/admin/loyalty/:id/referrals` `{ clientId }` → `201`. `409 ALREADY_REFERRED` o `REFERRAL_LOOP`; `422 SELF_REFERRAL`. `DELETE …/:id/referrals/:clientId` la quita.
+- `POST /api/admin/loyalty/:id/tickets` `{ source: "card", at, startsOn? }` o `{ source: "referrals", startsOn? }` → `201` con la tarjeta y `ticket`. `422 NOT_ENOUGH` o `BAD_START`; `409 PRIZE_CHANGED` o `CARD_CHANGED`.
+
+`ticket`: `{ id, code (8), clientId, name, phone, reward, source, bottles, referrals, startsOn, expiresOn, phase: active|scheduled|used|expired|cancelled, daysLeft, closedAt, closedBy, createdAt, by }`.
+
+- `GET /api/admin/loyalty/tickets?q=&view=active|used|expired|all&page=&limit=` → lista y `summary`. `q` busca por clienta o código.
+- `GET /api/admin/loyalty/tickets/:code` → `{ ticket, now }`. `404 TICKET_NOT_FOUND`.
+- `PATCH /api/admin/loyalty/tickets/:code` `{ used }`. `422 TICKET_NOT_STARTED` o `TICKET_EXPIRED`; `409 TICKET_CLOSED` o `TICKET_NOT_USED`.
+- `POST /api/admin/loyalty/tickets/:code/cancel`: solo sin usar (vencido o no); devuelve lo que costó.
 
 ### Sorteos (beta)
 

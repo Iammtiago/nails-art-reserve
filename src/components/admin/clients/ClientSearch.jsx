@@ -5,12 +5,12 @@ import { Field, Input } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
 
 /** Instant search box; the parent debounces the value. Escape clears it. */
-export function ClientSearch({ value, onChange, busy, status }) {
+export function ClientSearch({ value, onChange, busy, status, label = 'Buscar clienta', placeholder = 'Buscar por nombre o teléfono' }) {
   const clear = () => onChange('');
 
   return (
     <div className="glass enter mb-4 p-4 sm:p-5" style={{ animationDelay: '80ms' }}>
-      <Field label="Buscar clienta" id="buscar-clienta">
+      <Field label={label} id="buscar-clienta">
         {(p) => (
           <div className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-0 grid w-11 place-items-center text-ink-3">
@@ -27,7 +27,7 @@ export function ClientSearch({ value, onChange, busy, status }) {
                   clear();
                 }
               }}
-              placeholder="Buscar por nombre o teléfono"
+              placeholder={placeholder}
               autoComplete="off"
               autoCorrect="off"
               spellCheck={false}

@@ -1,8 +1,9 @@
 'use client';
 
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { STATUS_LABELS } from '@shared/constants.js';
+import { GOLD_TICKET_PATH } from '@shared/loyalty.js';
 import { ApiError, apiPost } from '@/lib/api';
 import { useAdmin } from '@/components/admin/AdminContext';
 import { useConfirm } from '@/components/ui/ConfirmDialog';
@@ -49,6 +50,7 @@ export function ScannerWorkspace() {
   const { settings, handleError } = useAdmin();
   const toast = useToast();
   const confirm = useConfirm();
+  const router = useRouter();
   const searchParams = useSearchParams();
 
   const [verification, setVerification] = useState(IDLE);
@@ -189,7 +191,7 @@ export function ScannerWorkspace() {
 
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
         <div ref={inputsRef} className="min-w-0 scroll-mt-24 space-y-4">
-          <CameraScanner ref={cameraRef} onCode={handleCameraCode} onActiveChange={setCameraActive} style={{ animationDelay: '60ms' }} />
+          <CameraScanner ref={cameraRef} onCode={handleCameraCode} onGoldTicket={(gold) => router.push(`${GOLD_TICKET_PATH}?codigo=${gold}`)} onActiveChange={setCameraActive} style={{ animationDelay: '60ms' }} />
           <CodeInput
             ref={codeInputRef}
             value={code}

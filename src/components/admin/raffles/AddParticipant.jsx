@@ -8,8 +8,8 @@ import { PhoneText } from '@/components/admin/clients/ClientBits';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
 
-/** Finds a client of the directory and adds her to the raffle by hand. */
-export function AddParticipant({ entries, busy, onAdd, onClose }) {
+/** Finds a client of the directory and adds her by hand (to a raffle, or as recommended by a friend). */
+export function AddParticipant({ entries, busy, onAdd, onClose, presentLabel = 'Ya participa' }) {
   const [query, setQuery] = useState('');
   const q = useDebouncedValue(query.trim(), 250);
   const { data, error, loading } = useAsync((signal) => (q ? apiGet('/api/admin/clients', { q, limit: 6 }, { signal }) : Promise.resolve(null)), [q]);
@@ -29,7 +29,7 @@ export function AddParticipant({ entries, busy, onAdd, onClose }) {
               <PhoneText phone={client.phone} className="text-xs text-ink-3" />
             </div>
             {present.has(client.id) ? (
-              <span className="shrink-0 text-xs font-semibold text-success">Ya participa</span>
+              <span className="shrink-0 text-xs font-semibold text-success">{presentLabel}</span>
             ) : (
               <Button size="sm" variant="soft" icon={Plus} loading={busy === client.id} disabled={Boolean(busy)} onClick={() => onAdd(client)} aria-label={`Agregar a ${client.name}`}>
                 Agregar

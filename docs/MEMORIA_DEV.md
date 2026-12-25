@@ -215,7 +215,7 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 | Migración de una sola vez | `moves 60-minute days to 30 once…` |
 | Cuentas, límites e intentos | `manages panel accounts…`; `locks login after 5 failures…`; `limits superadmin key attempts` |
 | Superadmin y auditoría | `hidden superadmin mode: 403 without it…` |
-| La tarjeta de pinturas sigue a la asistencia y un regalo se entrega una vez | `follows «Asistió» and «Quitar asistencia» by itself`; `two claims at once give one gift` |
+| La tarjeta de pinturas sigue a la asistencia y un regalo se entrega una vez | `follows «Asistió» and «Quitar asistencia» by itself`; `two claims at once give one ticket` |
 | Un sorteo se hace una vez y su lista no cambia | `draws once, freezes the list and never moves again` |
 | Editar clienta propaga a sus citas | `renames and moves her phone, and her appointments follow` |
 | Reglas puras de agenda, teléfono, búsqueda, hora | `shared/test/shared.test.js` |
@@ -272,6 +272,18 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-24 · Ticket dorado, premios por niveles y recomendadas (rama `c-orange/modest-galileo-h8eznh`)
+
+- Qué cambió: la tarjeta también se llena por volver pronto y por recomendar; los premios son una lista editable y se entregan con un ticket dorado que vence.
+- Por qué: orden de Tiago.
+- **Regla para otros sistemas:** el ticket vive **dentro** del movimiento que lo paga (`LoyaltyMove.ticket`). Una sola escritura cobra y crea el ticket, sin transacciones. Anular solo cambia `ticket.status`; los anulados no suman en el saldo.
+- «Vencido» no se guarda: sale de `expiresOn` y del día del negocio. Usar o anular es una actualización condicionada al estado, así dos toques no lo gastan dos veces.
+- Una recomendada pertenece a una sola amiga (`Client.referredBy`, escrito solo si está vacío).
+- La migración `2026-12-25-loyalty-bonus-from-today` pone `bonusSince` en el primer día de uso: sin eso, el historial entero llenaría todas las tarjetas de golpe. Las migraciones ahora aceptan una función.
+- El ticket se dibuja en el navegador (`shared/gold-ticket-draw.js`): no depende del módulo nativo y funciona igual en Cloudflare.
+- **Trampa:** en zod, el `superRefine` de un objeto puede correr aunque un arreglo haya fallado su mínimo; hay que cuidar la lista vacía o responde 500.
+- Pruebas: `server/test/loyalty.test.js`, `shared/test/loyalty-rules.test.js`.
 
 ### 2026-12-24 · Fidelidad con pinturas y sorteos (beta); listo para Cloudflare (rama `c-orange/modest-galileo-h8eznh`)
 

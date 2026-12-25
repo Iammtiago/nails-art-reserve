@@ -1,6 +1,6 @@
 'use client';
 
-import { Gift, SearchX, Settings2, Sparkles, Users, X } from 'lucide-react';
+import { Gift, SearchX, Settings2, Sparkles, TicketCheck, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiGet } from '@/lib/api';
 import { useAsync, useDebouncedValue } from '@/lib/hooks';
@@ -36,16 +36,21 @@ function CardTile({ card, index, onOpen }) {
         </div>
         <PolishCard filled={card.filled} required={card.required} className="mx-auto max-w-[17rem]" />
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
-          {card.canRedeem ? (
+          {card.hasPrize ? (
             <Badge tone="success">
               <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
-              ¡Completa!
+              {cardStatus(card)}
+            </Badge>
+          ) : card.tickets ? (
+            <Badge tone="accent">
+              <TicketCheck aria-hidden="true" className="h-3.5 w-3.5" />
+              Ticket activo
             </Badge>
           ) : (
             <p className="text-sm text-ink-2">{cardStatus(card)}</p>
           )}
-          <Button size="sm" variant={card.canRedeem ? 'primary' : 'soft'} icon={card.canRedeem ? Gift : undefined} onClick={() => onOpen(card)} aria-label={`Ver la tarjeta de ${card.name}`}>
-            {card.canRedeem ? 'Dar regalo' : 'Ver tarjeta'}
+          <Button size="sm" variant={card.hasPrize ? 'primary' : 'soft'} icon={card.hasPrize ? Gift : undefined} onClick={() => onOpen(card)} aria-label={`Ver la tarjeta de ${card.name}`}>
+            {card.hasPrize ? 'Dar premio' : 'Ver tarjeta'}
           </Button>
         </div>
       </article>
@@ -53,7 +58,7 @@ function CardTile({ card, index, onOpen }) {
   );
 }
 
-/** Every client's card: figures, search, «Listas» filter and the bottles of each one. */
+/** Every client's card: figures, search, «Con premio» filter and the bottles of each one. */
 export function LoyaltyBoard() {
   const { handleError } = useAdmin();
   const handleErrorRef = useRef(handleError);
@@ -109,7 +114,7 @@ export function LoyaltyBoard() {
             }
           />
         ) : view === 'ready' ? (
-          <EmptyState icon={Gift} title="Ninguna tarjeta llena todavía" description="Cuando una clienta complete sus pinturas aparecerá aquí." />
+          <EmptyState icon={Gift} title="Nadie tiene premio todavía" description="Cuando una clienta junte sus pinturas o sus recomendadas aparecerá aquí." />
         ) : (
           <EmptyState icon={PolishIcon} title="Aún no hay clientas" description="Se agregan solas cuando alguien reserva." />
         )}
@@ -133,13 +138,22 @@ export function LoyaltyBoard() {
   return (
     <>
       <div className="enter mb-4 grid grid-cols-2 gap-3 lg:grid-cols-[1fr_1fr_1.4fr] lg:gap-4">
-        <Stat label="Listas" value={summary?.ready ?? '—'} hint="para su regalo" icon={Gift} featured />
+        <Stat label="Con premio" value={summary?.ready ?? '—'} hint="por entregar" icon={Gift} featured />
         <Stat label="Con pinturas" value={summary?.active ?? '—'} hint={summary ? `de ${summary.clients} en el directorio` : ''} icon={Users} />
         <div className="glass col-span-2 flex items-center gap-3 p-4 lg:col-span-1">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Regalo</p>
-            <p className={`line-clamp-2 text-sm font-semibold ${rules?.reward ? 'text-ink' : 'text-ink-3'}`}>{rules ? rules.reward || 'Sin definir' : '—'}</p>
-            {rules ? <p className="text-xs text-ink-2">{rules.visitsRequired} pinturas por tarjeta</p> : null}
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Premios</p>
+            {rules ? (
+              <ul className="text-sm text-ink">
+                {rules.prizes.map((prize) => (
+                  <li key={prize.at} className="truncate">
+                    <span className="font-bold tabular-nums text-accent-ink">{prize.at}</span> · {prize.reward}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              '—'
+            )}
           </div>
           <Button variant="secondary" size="sm" icon={Settings2} onClick={() => setRulesOpen(true)} disabled={!rules}>
             Reglas
@@ -150,7 +164,7 @@ export function LoyaltyBoard() {
         ariaLabel="Filtrar tarjetas"
         options={[
           { value: 'all', label: 'Todas' },
-          { value: 'ready', label: 'Listas', count: summary?.ready },
+          { value: 'ready', label: 'Con premio', count: summary?.ready },
         ]}
         value={view}
         onChange={setView}

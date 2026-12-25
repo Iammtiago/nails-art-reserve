@@ -8,7 +8,7 @@ import {
   SLOT_DURATION_OPTIONS,
   TICK_MINUTES,
 } from './constants.js';
-import { LOYALTY_LIMITS } from './loyalty.js';
+import { GOLD_CODE_REGEX, LOYALTY_LIMITS, cleanGoldCode } from './loyalty.js';
 import { normalizePhone } from './phone.js';
 import { RAFFLE_ENTRY_MODES, RAFFLE_LIMITS } from './raffle.js';
 import { REMINDER_MINUTES_OPTIONS, REMINDER_MODES, REMINDER_TIME_OPTIONS, TEMPLATE_MAX_CHARS } from './whatsapp-messages.js';
@@ -430,15 +430,45 @@ export const loyaltyQuerySchema = z.object({
   limit: limitParam,
 });
 
-export const loyaltyRulesSchema = z.strictObject({
-  visitsRequired: z
-    .number({ error: 'Indica cuántas pinturas lleva la tarjeta.' })
-    .int('Usa un número entero.')
-    .min(LOYALTY_LIMITS.visitsMin, `Mínimo ${LOYALTY_LIMITS.visitsMin} pinturas.`)
-    .max(LOYALTY_LIMITS.visitsMax, `Máximo ${LOYALTY_LIMITS.visitsMax} pinturas.`),
-  reward: cleanText(0, LOYALTY_LIMITS.rewardMax, 'Escribe el regalo.'),
-  since: z.union([z.literal(''), dateString]),
+const wholeIn = (min, max) => z.number({ error: 'Usa un número entero.' }).int('Usa un número entero.').min(min, `Mínimo ${min}.`).max(max, `Máximo ${max}.`);
+
+export const loyaltyRulesSchema = z
+  .strictObject({
+    prizes: z
+      .array(z.strictObject({ at: wholeIn(1, LOYALTY_LIMITS.bottlesMax), reward: cleanText(LOYALTY_LIMITS.rewardMin, LOYALTY_LIMITS.rewardMax, 'Escribe el premio.') }))
+      .min(1, 'Deja al menos un premio.')
+      .max(LOYALTY_LIMITS.prizesMax, `Máximo ${LOYALTY_LIMITS.prizesMax} premios.`)
+      .transform((list) => [...list].sort((a, b) => a.at - b.at)),
+    since: z.union([z.literal(''), dateString]),
+    bonusSince: z.union([z.literal(''), dateString]),
+    returnBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),
+    returnDays: wholeIn(LOYALTY_LIMITS.returnDaysMin, LOYALTY_LIMITS.returnDaysMax),
+    referralBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),
+    referralEvery: wholeIn(0, LOYALTY_LIMITS.referralEveryMax),
+    referralReward: cleanText(LOYALTY_LIMITS.rewardMin, LOYALTY_LIMITS.rewardMax, 'Escribe el premio.'),
+    ticketMonths: wholeIn(1, LOYALTY_LIMITS.ticketMonthsMax),
+  })
+  .superRefine((v, ctx) => {
+    if (new Set(v.prizes.map((p) => p.at)).size !== v.prizes.length) ctx.addIssue({ code: 'custom', path: ['prizes'], message: 'Hay dos premios con las mismas pinturas.' });
+    // An empty list already has its own error, and this check still runs.
+    else if (v.prizes.length && v.prizes[v.prizes.length - 1].at < LOYALTY_LIMITS.bottlesMin) ctx.addIssue({ code: 'custom', path: ['prizes'], message: `El premio mayor pide al menos ${LOYALTY_LIMITS.bottlesMin} pinturas.` });
+  });
+
+/** `at`: bottles of the chosen prize (source 'card'). Without startsOn it is valid from today. */
+export const loyaltyTicketSchema = z.discriminatedUnion('source', [
+  z.strictObject({ source: z.literal('card'), at: wholeIn(1, LOYALTY_LIMITS.bottlesMax), startsOn: dateString.optional() }),
+  z.strictObject({ source: z.literal('referrals'), startsOn: dateString.optional() }),
+]);
+export const loyaltyTicketsQuerySchema = z.object({
+  q: searchParam,
+  view: z.enum(['active', 'used', 'expired', 'all']).default('active'),
+  page: pageParam,
+  limit: limitParam,
 });
+export const goldCodeParamsSchema = z.object({ code: z.string().transform(cleanGoldCode).pipe(z.string().regex(GOLD_CODE_REGEX, 'Código inválido.')) });
+export const loyaltyTicketUseSchema = z.strictObject({ used: z.boolean() });
+export const loyaltyReferralSchema = z.strictObject({ clientId: objectIdString });
+export const loyaltyReferralParamsSchema = z.object({ id: objectIdString, clientId: objectIdString });
 
 export const loyaltyAdjustSchema = z.strictObject({
   delta: z
@@ -449,8 +479,6 @@ export const loyaltyAdjustSchema = z.strictObject({
     .refine((v) => v !== 0, 'Indica cuántas pinturas.'),
   reason: cleanText(LOYALTY_LIMITS.reasonMin, LOYALTY_LIMITS.reasonMax, 'Escribe el motivo.'),
 });
-
-export const loyaltyMoveParamsSchema = z.object({ id: objectIdString, moveId: objectIdString });
 
 export const raffleSchema = z
   .strictObject({

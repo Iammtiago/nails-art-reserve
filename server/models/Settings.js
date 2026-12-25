@@ -114,9 +114,18 @@ const settingsSchema = new Schema(
     },
     // Loyalty card (beta). Edited from Fidelidad, never from Configuración.
     loyalty: {
-      visitsRequired: { type: Number, default: DEFAULT_LOYALTY.visitsRequired, min: LOYALTY_LIMITS.visitsMin, max: LOYALTY_LIMITS.visitsMax },
-      reward: { type: String, default: DEFAULT_LOYALTY.reward, maxlength: LOYALTY_LIMITS.rewardMax },
+      prizes: {
+        type: [new Schema({ at: { type: Number, required: true }, reward: { type: String, required: true, maxlength: LOYALTY_LIMITS.rewardMax } }, { _id: false })],
+        default: () => DEFAULT_LOYALTY.prizes.map((p) => ({ ...p })),
+      },
       since: { type: String, default: DEFAULT_LOYALTY.since, match: /^(|\d{4}-\d{2}-\d{2})$/ },
+      bonusSince: { type: String, default: DEFAULT_LOYALTY.bonusSince, match: /^(|\d{4}-\d{2}-\d{2})$/ },
+      returnBottles: { type: Number, default: DEFAULT_LOYALTY.returnBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },
+      returnDays: { type: Number, default: DEFAULT_LOYALTY.returnDays, min: LOYALTY_LIMITS.returnDaysMin, max: LOYALTY_LIMITS.returnDaysMax },
+      referralBottles: { type: Number, default: DEFAULT_LOYALTY.referralBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },
+      referralEvery: { type: Number, default: DEFAULT_LOYALTY.referralEvery, min: 0, max: LOYALTY_LIMITS.referralEveryMax },
+      referralReward: { type: String, default: DEFAULT_LOYALTY.referralReward, maxlength: LOYALTY_LIMITS.rewardMax },
+      ticketMonths: { type: Number, default: DEFAULT_LOYALTY.ticketMonths, min: 1, max: LOYALTY_LIMITS.ticketMonthsMax },
     },
     // Hash of the webhook URL last registered in Evolution: the job registers it again only when it
     // changes. A hash, because the URL carries the webhook token.

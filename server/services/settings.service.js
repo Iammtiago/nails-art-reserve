@@ -9,12 +9,18 @@ import { Settings } from '../models/index.js';
  * One-time data fixes, applied once per settings document (idempotent: the id is stored).
  * 2026-11-19: Tiago asked for start times every 30 minutes, so days that started every
  * 60+ minutes move to 30. The admin can still pick another step afterwards.
+ * 2026-12-25: the extra bottles for quick returns count from the first day this version runs, so the
+ * years of visits before it do not fill every card at once. Editable in Fidelidad → Reglas.
  */
 const MIGRATIONS = [
   {
     id: '2026-11-19-starts-every-30',
     update: { $set: { 'workingHours.$[day].slotDurationMinutes': 30 } },
     arrayFilters: [{ 'day.slotDurationMinutes': { $gt: 30 } }],
+  },
+  {
+    id: '2026-12-25-loyalty-bonus-from-today',
+    update: (doc) => ({ $set: { 'loyalty.bonusSince': businessNow(doc).date } }),
   },
 ];
 
@@ -24,7 +30,7 @@ async function applyMigrations(doc) {
   for (const m of pending) {
     await Settings.updateOne(
       { key: 'main', appliedMigrations: { $ne: m.id } },
-      { ...m.update, $addToSet: { appliedMigrations: m.id } },
+      { ...(typeof m.update === 'function' ? m.update(doc) : m.update), $addToSet: { appliedMigrations: m.id } },
       { arrayFilters: m.arrayFilters, runValidators: false },
     );
   }

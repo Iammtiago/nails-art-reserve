@@ -37,6 +37,11 @@ export function formatDateShort(date) {
   return shortDate.format(toUtcDate(date)).replace(/\./g, '');
 }
 
+/** 2026-12-24 -> «24/12/2026» */
+export function formatDateNumeric(date) {
+  return date ? date.split('-').reverse().join('/') : '';
+}
+
 /** 2026-11-21 -> «21 nov» */
 export function formatDayMonth(date) {
   if (!date) return '';

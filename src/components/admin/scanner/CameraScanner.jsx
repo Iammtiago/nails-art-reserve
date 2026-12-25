@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Select } from '@/components/ui/Field';
 import { Spinner } from '@/components/ui/Spinner';
-import { extractBookingCode } from './bookingCode';
+import { extractBookingCode, extractGoldCode } from './bookingCode';
 
 const READER_ID = 'qr-reader';
 const REPEAT_WINDOW_MS = 3000;
@@ -121,7 +121,7 @@ function PausedOverlay({ reason }) {
  * QR camera (html5-qrcode, loaded on demand). Calls onCode(code) once per read and pauses.
  * Ref: { resume(): boolean, pause(): void, isActive(): boolean }
  */
-export const CameraScanner = forwardRef(function CameraScanner({ onCode, onActiveChange, style }, ref) {
+export const CameraScanner = forwardRef(function CameraScanner({ onCode, onGoldTicket, onActiveChange, style }, ref) {
   const [status, setStatus] = useState('idle'); // idle | starting | scanning | paused | stopping
   const [pausedReason, setPausedReason] = useState('decoded');
   const [error, setError] = useState('');
@@ -139,6 +139,8 @@ export const CameraScanner = forwardRef(function CameraScanner({ onCode, onActiv
   const noticeTimerRef = useRef(null);
   const onCodeRef = useRef(onCode);
   onCodeRef.current = onCode;
+  const onGoldRef = useRef(onGoldTicket);
+  onGoldRef.current = onGoldTicket;
   const onActiveRef = useRef(onActiveChange);
   onActiveRef.current = onActiveChange;
 
@@ -162,6 +164,11 @@ export const CameraScanner = forwardRef(function CameraScanner({ onCode, onActiv
     (text) => {
       if (statusRef.current !== 'scanning') return;
       const now = Date.now();
+      const gold = extractGoldCode(text);
+      if (gold) {
+        onGoldRef.current?.(gold);
+        return;
+      }
       const code = extractBookingCode(text);
       if (!code) {
         if (now - lastNoticeRef.current > NOTICE_MS) {

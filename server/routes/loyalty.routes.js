@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import {
+  goldCodeParamsSchema,
   idParamSchema,
   loyaltyAdjustSchema,
-  loyaltyMoveParamsSchema,
   loyaltyQuerySchema,
+  loyaltyReferralParamsSchema,
+  loyaltyReferralSchema,
   loyaltyRulesSchema,
+  loyaltyTicketSchema,
+  loyaltyTicketUseSchema,
+  loyaltyTicketsQuerySchema,
   raffleClientParamsSchema,
   raffleClientSchema,
   raffleDeliveredSchema,
@@ -13,7 +18,19 @@ import {
   raffleSchema,
 } from '../../shared/schemas.js';
 import { validate } from '../middleware/index.js';
-import { adjustCard, getCard, listCards, redeemCard, undoRedeem, updateRules } from '../services/loyalty.service.js';
+import {
+  addReferral,
+  adjustCard,
+  cancelTicket,
+  getCard,
+  getTicket,
+  issueTicket,
+  listCards,
+  listTickets,
+  removeReferral,
+  setTicketUsed,
+  updateRules,
+} from '../services/loyalty.service.js';
 import {
   addEntry,
   cancelRaffle,
@@ -30,6 +47,7 @@ import {
 // Beta. Mounted under /api/admin, so everything here is already behind requireAdmin.
 
 const byId = validate(idParamSchema, 'params');
+const byCode = validate(goldCodeParamsSchema, 'params');
 const byClient = validate(raffleClientParamsSchema, 'params');
 
 export const loyaltyRouter = Router();
@@ -42,20 +60,40 @@ loyaltyRouter.put('/rules', validate(loyaltyRulesSchema), async (req, res) => {
   res.json({ rules: await updateRules(req.valid.body) });
 });
 
+loyaltyRouter.get('/tickets', validate(loyaltyTicketsQuerySchema, 'query'), async (req, res) => {
+  res.json(await listTickets(req.valid.query));
+});
+
+loyaltyRouter.get('/tickets/:code', byCode, async (req, res) => {
+  res.json(await getTicket(req.valid.params.code));
+});
+
+loyaltyRouter.patch('/tickets/:code', byCode, validate(loyaltyTicketUseSchema), async (req, res) => {
+  res.json(await setTicketUsed(req.valid.params.code, req.valid.body.used, req.admin));
+});
+
+loyaltyRouter.post('/tickets/:code/cancel', byCode, async (req, res) => {
+  res.json(await cancelTicket(req.valid.params.code, req.admin));
+});
+
 loyaltyRouter.get('/:id', byId, async (req, res) => {
   res.json(await getCard(req.valid.params.id));
 });
 
-loyaltyRouter.post('/:id/redeem', byId, async (req, res) => {
-  res.status(201).json(await redeemCard(req.valid.params.id, req.admin));
+loyaltyRouter.post('/:id/tickets', byId, validate(loyaltyTicketSchema), async (req, res) => {
+  res.status(201).json(await issueTicket(req.valid.params.id, req.valid.body, req.admin));
+});
+
+loyaltyRouter.post('/:id/referrals', byId, validate(loyaltyReferralSchema), async (req, res) => {
+  res.status(201).json(await addReferral(req.valid.params.id, req.valid.body.clientId));
+});
+
+loyaltyRouter.delete('/:id/referrals/:clientId', validate(loyaltyReferralParamsSchema, 'params'), async (req, res) => {
+  res.json(await removeReferral(req.valid.params.id, req.valid.params.clientId));
 });
 
 loyaltyRouter.post('/:id/adjust', byId, validate(loyaltyAdjustSchema), async (req, res) => {
   res.status(201).json(await adjustCard(req.valid.params.id, req.valid.body, req.admin));
-});
-
-loyaltyRouter.post('/:id/moves/:moveId/undo', validate(loyaltyMoveParamsSchema, 'params'), async (req, res) => {
-  res.status(201).json(await undoRedeem(req.valid.params.id, req.valid.params.moveId, req.admin));
 });
 
 export const rafflesRouter = Router();

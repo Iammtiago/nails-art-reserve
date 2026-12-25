@@ -1,22 +1,59 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cardOf, loyaltyRules } from '../loyalty.js';
+import { cardOf, countReturns, goldTicketMessage, loyaltyRules, referralGifts, ticketExpiry, ticketPhase } from '../loyalty.js';
 import { chancesFor, pickWinners, rafflePhase } from '../raffle.js';
 
 describe('loyalty card', () => {
-  it('shows the bottles of a balance', () => {
-    const rules = { visitsRequired: 10 };
-    assert.deepEqual(cardOf(0, rules), { balance: 0, required: 10, filled: 0, missing: 10, canRedeem: false, extra: 0 });
-    assert.equal(cardOf(9, rules).canRedeem, false);
-    assert.equal(cardOf(10, rules).canRedeem, true);
+  const rules = loyaltyRules(undefined);
+
+  it('shows the bottles of a balance and the prizes it reaches', () => {
+    assert.deepEqual(cardOf(0, rules), { balance: 0, required: 10, filled: 0, missing: 10, full: false, extra: 0, options: [] });
+    assert.deepEqual(cardOf(4, rules).options, []);
+    assert.deepEqual(cardOf(9, rules).options.map((o) => o.at), [5]);
+    assert.deepEqual(cardOf(10, rules).options.map((o) => o.at), [5, 10]);
     assert.deepEqual([cardOf(13, rules).filled, cardOf(13, rules).extra], [10, 3]);
     assert.deepEqual([cardOf(-2, rules).filled, cardOf(-2, rules).missing], [0, 10]);
   });
 
   it('a broken rule falls back to its default', () => {
-    assert.equal(loyaltyRules(undefined).visitsRequired, 10);
-    assert.equal(loyaltyRules({ visitsRequired: 500 }).visitsRequired, 10);
-    assert.equal(loyaltyRules({ visitsRequired: 8 }).visitsRequired, 8);
+    assert.equal(cardOf(0, loyaltyRules({ prizes: [{ at: 500, reward: 'x' }] })).required, 10);
+    assert.equal(cardOf(0, loyaltyRules({ prizes: [{ at: 8, reward: 'x' }] })).required, 8);
+    assert.equal(loyaltyRules({ referralEvery: 0 }).referralEvery, 0, 'zero is «off», not broken');
+    assert.equal(loyaltyRules({ ticketMonths: 0 }).ticketMonths, 1);
+  });
+
+  it('counts a return up to the last day of the period', () => {
+    const opts = { returnDays: 30, bonusSince: '' };
+    assert.equal(countReturns(['2026-11-01', '2026-12-01'], opts), 1);
+    assert.equal(countReturns(['2026-11-01', '2026-12-02'], opts), 0);
+    assert.equal(countReturns(['2026-12-01', '2026-11-01', '2026-11-01'], opts), 1, 'any order, same day once');
+    assert.equal(countReturns(['2026-11-01', '2026-12-01'], { ...opts, bonusSince: '2026-12-02' }), 0);
+  });
+
+  it('a gift every few recommended clients', () => {
+    assert.deepEqual(referralGifts(3, 0, { referralEvery: 4 }), { gifts: 0, toward: 3 });
+    assert.deepEqual(referralGifts(9, 4, { referralEvery: 4 }), { gifts: 1, toward: 1 });
+    assert.deepEqual(referralGifts(3, 4, { referralEvery: 4 }), { gifts: 0, toward: 0 });
+    assert.deepEqual(referralGifts(9, 0, { referralEvery: 0 }), { gifts: 0, toward: 0 });
+  });
+});
+
+describe('golden ticket', () => {
+  it('lasts whole months, also from the last days of one', () => {
+    assert.equal(ticketExpiry('2026-12-24', 1), '2027-01-24');
+    assert.equal(ticketExpiry('2027-01-31', 1), '2027-02-28');
+    assert.equal(ticketExpiry('2026-12-31', 2), '2027-02-28');
+  });
+
+  it('knows its phase', () => {
+    const ticket = { status: 'active', startsOn: '2026-12-24', expiresOn: '2027-01-24' };
+    assert.deepEqual(['2026-12-23', '2026-12-24', '2027-01-24', '2027-01-25'].map((d) => ticketPhase(ticket, d)), ['scheduled', 'active', 'active', 'expired']);
+    assert.equal(ticketPhase({ ...ticket, status: 'used' }, '2027-02-01'), 'used');
+  });
+
+  it('the message says the prize, the dates and the code', () => {
+    const text = goldTicketMessage({ name: 'Ana Ruiz', reward: 'Manicura gratis', code: 'ABCDEFGH', startsOn: '2026-12-24', expiresOn: '2027-01-24' }, 'Nails Art');
+    for (const part of ['Hola Ana!', 'Manicura gratis', 'del 24/12/2026 al 24/01/2027', 'ABCD-EFGH']) assert.ok(text.includes(part), part);
   });
 });
 

@@ -12,11 +12,14 @@ const clientSchema = new Schema(
     completedAppointments: { type: Number, default: 0, min: 0 },
     lastAppointmentDate: { type: String, default: '' },
     lastVisitDate: { type: String, default: '' },
+    // Who recommended her (loyalty). At most one, set from the panel.
+    referredBy: { type: Schema.Types.ObjectId },
   },
   { timestamps: true },
 );
 
 clientSchema.index({ name: 1 });
+clientSchema.index({ referredBy: 1 }, { sparse: true });
 clientSchema.index({ lastAppointmentDate: -1 });
 
 export const Client = mongoose.models.Client || mongoose.model('Client', clientSchema);

@@ -1,5 +1,13 @@
+// Cloudflare build (scripts/cf-build.mjs): the API lives in a Durable Object, outside Next.js, and
+// the pages read the settings from it. Any other build keeps the API and MongoDB inside.
+const cloudflareAliases = {
+  '../../../server/app.js': './cloudflare/no-api.js',
+  '@/lib/server-settings': './cloudflare/server-settings.js',
+};
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(process.env.CF_BUILD === '1' ? { turbopack: { resolveAlias: cloudflareAliases } } : {}),
   // Local only: a second dev server in the same folder needs its own build dir (see .claude/launch.json).
   distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: true,

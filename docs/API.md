@@ -192,6 +192,26 @@ Cuerpo `{ range, refresh? }` → `{ insight: { range, period, model, summary, fi
 - La espera por Gemini es de 10 s como máximo y nunca pasa del tiempo que le queda a la petición para terminar antes del límite de 15 s de Vercel (se reserva 1 s para guardar y responder).
 - Errores: `503 AI_NOT_CONFIGURED` (falta `GEMINI_API_KEY` en Vercel), `429 AI_QUOTA` (Google agotó la cuota gratuita), `504 AI_TIMEOUT` (la IA no respondió a tiempo), `502 AI_KEY_INVALID` (Google rechazó la clave), `502 AI_MODEL_INVALID` (Google no reconoce `GEMINI_MODEL`), `422 AI_NO_DATA`, `502 AI_BAD_OUTPUT` (respuesta vacía, bloqueada o con otro formato), `502 AI_UNAVAILABLE`, `422 VALIDATION`.
 
+### Fidelidad (beta)
+
+La tarjeta no se guarda: `balance` = visitas atendidas hasta hoy (desde `rules.since`) + movimientos. `card`: `{ id, name, phone, lastVisitDate, visits, balance, required, filled, missing, canRedeem, extra }`.
+
+- `GET /api/admin/loyalty?q=&view=all|ready&page=&limit=` → `{ items: [card], total, page, limit, pages, summary: { clients, active, ready }, rules, now }`, las más llenas primero.
+- `PUT /api/admin/loyalty/rules` `{ visitsRequired (3–20), reward, since ("" o fecha) }` → `{ rules }`.
+- `GET /api/admin/loyalty/:id` → `{ card, moves: [{ id, kind: redeem|adjust|undo, delta, reason, by, createdAt, undone }], rules, now }`.
+- `POST /api/admin/loyalty/:id/redeem` → `201`. `422 CARD_NOT_FULL`; `409 CARD_CHANGED` si dos personas entregan a la vez.
+- `POST /api/admin/loyalty/:id/adjust` `{ delta (−20 a 20, no 0), reason }` → `201`. `422 NOT_ENOUGH`.
+- `POST /api/admin/loyalty/:id/moves/:moveId/undo` → `201`. Solo entregas y una vez: `409 ALREADY_UNDONE`.
+
+### Sorteos (beta)
+
+- `GET /api/admin/raffles` → `{ items, today }` · `POST /api/admin/raffles` · `GET|PUT /api/admin/raffles/:id`. Cuerpo: `{ title, prize, startDate, endDate, entryMode: visits|client, winnersCount (1–10) }`.
+- El detalle es `{ raffle, entries: [{ clientId, name, phone, chances, added }], excluded, today }`. `raffle.phase`: `scheduled`, `open`, `ready`, `drawn` o `cancelled`.
+- `POST …/:id/entries` `{ clientId }` agrega o vuelve a incluir · `DELETE …/:id/entries/:clientId` la saca.
+- `POST …/:id/draw` `{ early }`. Antes del último día exige `early: true` (`422 STILL_RUNNING`). También `NOT_STARTED` y `NOT_ENOUGH_PARTICIPANTS`. Se hace una sola vez: `409 NOT_OPEN` o `RAFFLE_CHANGED`.
+- `POST …/:id/winners/:clientId/replace` `{ reason }` elige otra de la lista guardada · `PATCH …/:id/winners/:clientId` `{ delivered }`.
+- `POST …/:id/cancel`. Borrar para siempre: `DELETE /api/admin/super/raffles/:id`, solo en modo superadmin.
+
 ## WhatsApp
 
 Rutas del panel montadas en `/api/admin/whatsapp` (requieren sesión). Las que hablan con Evolution responden `503 WHATSAPP_NOT_CONFIGURED` si faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY`. Detalle del funcionamiento en [`CAMBIOS-WHATSAPP.md`](CAMBIOS-WHATSAPP.md).

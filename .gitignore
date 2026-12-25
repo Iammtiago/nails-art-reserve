@@ -7,6 +7,11 @@ node_modules/
 out/
 next-env.d.ts
 
+# cloudflare
+.open-next/
+.wrangler/
+.dev.vars*
+
 # production
 build/
 

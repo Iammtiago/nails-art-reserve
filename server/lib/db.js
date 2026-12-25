@@ -54,6 +54,20 @@ export async function connectDB() {
   return cache.conn;
 }
 
+/**
+ * Cloudflare only (cloudflare/api-object.js): lets go of a connection opened by an object that no
+ * longer exists. Its sockets cannot be used or closed from here, so it is dropped, not disconnected.
+ */
+export function forgetConnection() {
+  cache.conn = null;
+  cache.promise = null;
+  const { connection } = mongoose;
+  if (connection.readyState === 0) return;
+  connection.client?.removeAllListeners();
+  connection.client = null;
+  connection.onClose();
+}
+
 export async function disconnectDB() {
   await mongoose.disconnect();
   cache.conn = null;

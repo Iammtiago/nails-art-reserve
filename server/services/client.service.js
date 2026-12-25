@@ -125,7 +125,8 @@ export async function updateClient(id, { name, phone }) {
   return serializeClient(updated);
 }
 
-export async function listClients({ q, page, limit }) {
+/** Mongo filter for a typed name or phone ({} without a query). */
+export function clientSearchFilter(q) {
   const filter = {};
   const query = (q || '').trim();
   if (query) {
@@ -138,6 +139,11 @@ export async function listClients({ q, page, limit }) {
     if (or.length) filter.$or = or;
     else filter._id = null;
   }
+  return filter;
+}
+
+export async function listClients({ q, page, limit }) {
+  const filter = clientSearchFilter(q);
   const settings = await getSettingsDoc();
   const now = businessNow(settings);
   const [items, total, all, recurring] = await Promise.all([

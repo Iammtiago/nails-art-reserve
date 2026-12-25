@@ -8,6 +8,7 @@ import {
   LIMITS,
   SLOT_DURATION_OPTIONS,
 } from '../../shared/constants.js';
+import { DEFAULT_LOYALTY, LOYALTY_LIMITS } from '../../shared/loyalty.js';
 import {
   DEFAULT_NOTIFICATIONS,
   REMINDER_MINUTES_OPTIONS,
@@ -110,6 +111,12 @@ const settingsSchema = new Schema(
         rescheduled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
         cancelled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
       },
+    },
+    // Loyalty card (beta). Edited from Fidelidad, never from Configuración.
+    loyalty: {
+      visitsRequired: { type: Number, default: DEFAULT_LOYALTY.visitsRequired, min: LOYALTY_LIMITS.visitsMin, max: LOYALTY_LIMITS.visitsMax },
+      reward: { type: String, default: DEFAULT_LOYALTY.reward, maxlength: LOYALTY_LIMITS.rewardMax },
+      since: { type: String, default: DEFAULT_LOYALTY.since, match: /^(|\d{4}-\d{2}-\d{2})$/ },
     },
     // Hash of the webhook URL last registered in Evolution: the job registers it again only when it
     // changes. A hash, because the URL carries the webhook token.

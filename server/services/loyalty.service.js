@@ -3,7 +3,7 @@
 // moves. Nothing here messages a client: the panel shares the golden ticket by hand.
 
 import { APPOINTMENT_STATUS } from '../../shared/constants.js';
-import { LOYALTY_LIMITS, cardOf, cleanGoldCode, earnedBottles, loyaltyRules, referralGifts, ticketExpiry, ticketPhase } from '../../shared/loyalty.js';
+import { LOYALTY_LIMITS, cardOf, cleanGoldCode, earnedBottles, isLoyaltyDemo, loyaltyRules, referralGifts, ticketExpiry, ticketPhase } from '../../shared/loyalty.js';
 import { escapeRegex } from '../../shared/search.js';
 import { addDays, diffDays } from '../../shared/time.js';
 import { generateGoldCode } from '../lib/booking-code.js';
@@ -27,7 +27,18 @@ export async function visitsByPhone(range) {
 
 async function context() {
   const settings = await getSettingsDoc();
-  return { rules: loyaltyRules(settings.loyalty), now: businessNow(settings) };
+  const now = businessNow(settings);
+  const demo = isLoyaltyDemo(settings.loyaltyStartsOn, now.date);
+  return { rules: loyaltyRules(settings.loyalty), now, demo, from: demo ? '' : settings.loyaltyStartsOn };
+}
+
+/** Demo and real recommendations never mix: each one has its own field. */
+const referrerField = (demo) => (demo ? 'demoReferredBy' : 'referredBy');
+
+/** 'came' once she has a visit; 'before' if she was already a client when the program started (she never counts). */
+function referralStatus(dates, from) {
+  if (!dates.length) return 'pending';
+  return dates.some((d) => d < from) ? 'before' : 'came';
 }
 
 const isCancelled = (move) => move.ticket?.status === 'cancelled';
@@ -77,16 +88,19 @@ function serializeTicket(move, client, today) {
     closedBy: ticket.closedBy || '',
     createdAt: move.createdAt,
     by: move.by,
+    demo: Boolean(move.demo),
   };
 }
 
 /** Every client with her card, the fullest first. */
 export async function listCards({ q, view, page, limit }) {
-  const { rules, now } = await context();
+  const { rules, now, demo, from } = await context();
+  const referrer = referrerField(demo);
   const live = { $ne: ['$ticket.status', 'cancelled'] };
   const [visits, moves, clients, matching] = await Promise.all([
     Appointment.aggregate([{ $match: attended({ to: now.date }) }, { $group: { _id: '$clientPhone', dates: { $push: '$date' } } }]),
     LoyaltyMove.aggregate([
+      { $match: { demo } },
       {
         $group: {
           _id: '$clientId',
@@ -96,18 +110,19 @@ export async function listCards({ q, view, page, limit }) {
         },
       },
     ]),
-    Client.find({}, { name: 1, phone: 1, lastVisitDate: 1, referredBy: 1 }).lean(),
+    Client.find({}, { name: 1, phone: 1, lastVisitDate: 1, [referrer]: 1 }).lean(),
     (q || '').trim() ? Client.distinct('_id', clientSearchFilter(q)) : null,
   ]);
   const datesOf = new Map(visits.map((v) => [v._id, v.dates]));
   const movesOf = new Map(moves.map((m) => [String(m._id), m]));
   const referralsOf = new Map();
   for (const c of clients) {
-    if (c.referredBy && datesOf.has(c.phone)) referralsOf.set(String(c.referredBy), (referralsOf.get(String(c.referredBy)) || 0) + 1);
+    const friend = String(c[referrer] || '');
+    if (friend && referralStatus(datesOf.get(c.phone) || [], from) === 'came') referralsOf.set(friend, (referralsOf.get(friend) || 0) + 1);
   }
   const cards = clients.map((c) => {
     const { moved = 0, spent = 0, tickets = 0 } = movesOf.get(String(c._id)) || {};
-    return serializeCard(c, { dates: datesOf.get(c.phone) || [], referrals: referralsOf.get(String(c._id)) || 0, moved, spent, tickets }, rules);
+    return serializeCard(c, { dates: (datesOf.get(c.phone) || []).filter((d) => d >= from), referrals: referralsOf.get(String(c._id)) || 0, moved, spent, tickets }, rules);
   });
 
   const found = matching ? new Set(matching.map(String)) : null;
@@ -124,28 +139,37 @@ export async function listCards({ q, view, page, limit }) {
     summary: { clients: cards.length, active: cards.filter((c) => c.balance > 0).length, ready: cards.filter((c) => c.hasPrize).length },
     rules,
     now,
+    demo,
   };
 }
 
 async function loadCard(id) {
   const client = await Client.findById(id).lean();
   if (!client) throw notFound('Esa clienta ya no existe.', 'CLIENT_NOT_FOUND');
-  const { rules, now } = await context();
-  const [visits, moves, recommended] = await Promise.all([
-    Appointment.find({ ...attended({ to: now.date }), clientPhone: client.phone }, { date: 1 }).lean(),
+  const { rules, now, demo, from } = await context();
+  const [visits, allMoves, recommended] = await Promise.all([
+    Appointment.find({ ...attended({ from, to: now.date }), clientPhone: client.phone }, { date: 1 }).lean(),
     LoyaltyMove.find({ clientId: client._id }).sort({ seq: -1 }).lean(),
-    Client.find({ referredBy: client._id }, { name: 1, phone: 1 }).sort({ name: 1 }).lean(),
+    Client.find({ [referrerField(demo)]: client._id }, { name: 1, phone: 1 }).sort({ name: 1 }).lean(),
   ]);
-  const came = new Set(recommended.length ? await Appointment.distinct('clientPhone', { ...attended({ to: now.date }), clientPhone: { $in: recommended.map((c) => c.phone) } }) : []);
-  const referrals = recommended.map((c) => ({ clientId: String(c._id), name: c.name, phone: c.phone, came: came.has(c.phone) }));
+  const theirs = recommended.length ? await Appointment.find({ ...attended({ to: now.date }), clientPhone: { $in: recommended.map((c) => c.phone) } }, { date: 1, clientPhone: 1 }).lean() : [];
+  const referrals = recommended.map((c) => ({
+    clientId: String(c._id),
+    name: c.name,
+    phone: c.phone,
+    status: referralStatus(theirs.filter((v) => v.clientPhone === c.phone).map((v) => v.date), from),
+  }));
+  const came = referrals.filter((r) => r.status === 'came').length;
+  const moves = allMoves.filter((m) => m.demo === demo);
   const tickets = moves.filter((m) => m.ticket?.status === 'active' && m.ticket.expiresOn >= now.date).length;
-  const card = serializeCard(client, { dates: visits.map((v) => v.date), referrals: came.size, tickets, ...sumMoves(moves) }, rules);
-  return { client, card, moves, referrals, rules, now };
+  const card = serializeCard(client, { dates: visits.map((v) => v.date), referrals: came, tickets, ...sumMoves(moves) }, rules);
+  // `seq` numbers the demo and the real moves together.
+  return { client, card, moves, lastSeq: allMoves[0]?.seq || 0, referrals, rules, now, demo };
 }
 
 /** One client's card, who she recommended and its latest moves (newest first). */
 export async function getCard(id) {
-  const { client, card, moves, referrals, rules, now } = await loadCard(id);
+  const { client, card, moves, referrals, rules, now, demo } = await loadCard(id);
   return {
     card,
     referrals,
@@ -160,13 +184,14 @@ export async function getCard(id) {
     })),
     rules,
     now,
+    demo,
   };
 }
 
 /** Adds the next move. Two at once compute the same `seq`: the second one gets a 409. */
-async function addMove({ client, moves }, data) {
+async function addMove({ client, lastSeq, demo }, data) {
   try {
-    return await LoyaltyMove.create({ clientId: client._id, seq: (moves[0]?.seq || 0) + 1, ...data });
+    return await LoyaltyMove.create({ clientId: client._id, seq: lastSeq + 1, demo, ...data });
   } catch (error) {
     if (isDuplicateKey(error, 'seq')) throw conflict('Esta tarjeta cambió mientras la usabas. Revísala e intenta de nuevo.', 'CARD_CHANGED');
     throw error;
@@ -222,18 +247,19 @@ export async function adjustCard(id, { delta, reason }, admin) {
 
 // ---------- recommended clients ----------
 
-/** `clientId` came because `id` recommended her. It counts once she has an attended visit. */
+/** `clientId` came because `id` recommended her. It counts once she comes for the first time. */
 export async function addReferral(id, clientId) {
   if (String(id) === String(clientId)) throw unprocessable('No puede recomendarse a sí misma.', 'SELF_REFERRAL');
+  const field = referrerField((await context()).demo);
   const [referrer, client] = await Promise.all([Client.findById(id).lean(), Client.findById(clientId).lean()]);
   if (!referrer || !client) throw notFound('Esa clienta ya no existe.', 'CLIENT_NOT_FOUND');
-  if (String(referrer.referredBy || '') === String(clientId)) throw conflict(`${client.name} fue quien recomendó a ${referrer.name}.`, 'REFERRAL_LOOP');
+  if (String(referrer[field] || '') === String(clientId)) throw conflict(`${client.name} fue quien recomendó a ${referrer.name}.`, 'REFERRAL_LOOP');
   // Written only if nobody has her yet, so two people adding her at once give one bottle.
-  const { modifiedCount } = await Client.updateOne({ _id: client._id, referredBy: { $exists: false } }, { $set: { referredBy: referrer._id } });
+  const { modifiedCount } = await Client.updateOne({ _id: client._id, [field]: { $exists: false } }, { $set: { [field]: referrer._id } });
   if (!modifiedCount) {
-    const fresh = await Client.findById(clientId, { referredBy: 1 }).lean();
-    if (String(fresh?.referredBy || '') !== String(id)) {
-      const other = await Client.findById(fresh?.referredBy, { name: 1 }).lean();
+    const fresh = await Client.findById(clientId, { [field]: 1 }).lean();
+    if (String(fresh?.[field] || '') !== String(id)) {
+      const other = await Client.findById(fresh?.[field], { name: 1 }).lean();
       throw conflict(`A ${client.name} ya la recomendó ${other?.name || 'otra clienta'}.`, 'ALREADY_REFERRED');
     }
   }
@@ -241,7 +267,8 @@ export async function addReferral(id, clientId) {
 }
 
 export async function removeReferral(id, clientId) {
-  await Client.updateOne({ _id: clientId, referredBy: id }, { $unset: { referredBy: 1 } });
+  const field = referrerField((await context()).demo);
+  await Client.updateOne({ _id: clientId, [field]: id }, { $unset: { [field]: 1 } });
   return getCard(id);
 }
 
@@ -256,8 +283,8 @@ const VIEWS = {
 
 /** Golden tickets, newest first; the active ones by the soonest to expire. */
 export async function listTickets({ q, view, page, limit }) {
-  const { now } = await context();
-  const base = { kind: 'ticket' };
+  const { now, demo } = await context();
+  const base = { kind: 'ticket', demo };
   const query = (q || '').trim();
   if (query) {
     const code = cleanGoldCode(query);
@@ -265,7 +292,7 @@ export async function listTickets({ q, view, page, limit }) {
     if (code) base.$or.push({ 'ticket.code': { $regex: `^${escapeRegex(code)}` } });
   }
   const filter = { ...base, ...VIEWS[view](now.date) };
-  const count = (name) => LoyaltyMove.countDocuments({ kind: 'ticket', ...VIEWS[name](now.date) });
+  const count = (name) => LoyaltyMove.countDocuments({ kind: 'ticket', demo, ...VIEWS[name](now.date) });
   const [rows, total, active, used, expired] = await Promise.all([
     LoyaltyMove.find(filter)
       .sort(view === 'active' ? { 'ticket.expiresOn': 1, _id: 1 } : { createdAt: -1, _id: -1 })
@@ -300,11 +327,15 @@ async function ticketResponse(move) {
 }
 
 export async function getTicket(code) {
-  return ticketResponse(await LoyaltyMove.findOne({ 'ticket.code': code }).lean());
+  const { demo } = await context();
+  return ticketResponse(await LoyaltyMove.findOne({ 'ticket.code': code, demo }).lean());
 }
 
 /** Changes the ticket only if it is still as `filter` says; undefined otherwise. */
-const changeTicket = (code, filter, update) => LoyaltyMove.findOneAndUpdate({ 'ticket.code': code, ...filter }, update, { returnDocument: 'after', lean: true });
+async function changeTicket(code, filter, update) {
+  const { demo } = await context();
+  return LoyaltyMove.findOneAndUpdate({ 'ticket.code': code, demo, ...filter }, update, { returnDocument: 'after', lean: true });
+}
 
 const closed = (status, admin) => ({ $set: { 'ticket.status': status, 'ticket.closedAt': currentInstant(), 'ticket.closedBy': admin.username } });
 const REOPEN = { $set: { 'ticket.status': 'active' }, $unset: { 'ticket.closedAt': 1, 'ticket.closedBy': 1 } };

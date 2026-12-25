@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { cardOf, countReturns, goldTicketMessage, loyaltyRules, referralGifts, ticketExpiry, ticketPhase } from '../loyalty.js';
+import { cardOf, countReturns, goldTicketMessage, isLoyaltyDemo, loyaltyRules, referralGifts, ticketExpiry, ticketPhase } from '../loyalty.js';
 import { chancesFor, pickWinners, rafflePhase } from '../raffle.js';
 
 describe('loyalty card', () => {
@@ -22,12 +22,16 @@ describe('loyalty card', () => {
     assert.equal(loyaltyRules({ ticketMonths: 0 }).ticketMonths, 1);
   });
 
+  it('is a demo until its first day', () => {
+    assert.deepEqual(['', undefined, 'pronto', '2026-12-25'].map((d) => isLoyaltyDemo(d, '2026-12-24')), [true, true, true, true]);
+    assert.equal(isLoyaltyDemo('2026-12-24', '2026-12-24'), false);
+  });
+
   it('counts a return up to the last day of the period', () => {
-    const opts = { returnDays: 30, bonusSince: '' };
+    const opts = { returnDays: 30 };
     assert.equal(countReturns(['2026-11-01', '2026-12-01'], opts), 1);
     assert.equal(countReturns(['2026-11-01', '2026-12-02'], opts), 0);
     assert.equal(countReturns(['2026-12-01', '2026-11-01', '2026-11-01'], opts), 1, 'any order, same day once');
-    assert.equal(countReturns(['2026-11-01', '2026-12-01'], { ...opts, bonusSince: '2026-12-02' }), 0);
   });
 
   it('a gift every few recommended clients', () => {

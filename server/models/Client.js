@@ -14,6 +14,8 @@ const clientSchema = new Schema(
     lastVisitDate: { type: String, default: '' },
     // Who recommended her (loyalty). At most one, set from the panel.
     referredBy: { type: Schema.Types.ObjectId },
+    // The same while the program is a demo; never read once it starts.
+    demoReferredBy: { type: Schema.Types.ObjectId },
   },
   { timestamps: true },
 );

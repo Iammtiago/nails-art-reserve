@@ -77,11 +77,10 @@ async function at(iso, fn) {
   }
 }
 
+// Visits here fall on consecutive days: the extra for a quick return is off except in its own test.
 const RULES = {
   prizes: [{ at: 5, reward: '50% de descuento' }, { at: 10, reward: 'Manicura o pedicura gratis' }],
-  since: '',
-  bonusSince: '2026-11-16',
-  returnBottles: 1,
+  returnBottles: 0,
   returnDays: 30,
   referralBottles: 1,
   referralEvery: 4,
@@ -89,12 +88,22 @@ const RULES = {
   ticketMonths: 1,
 };
 const rulesWith = (over) => put('/loyalty/rules', { ...RULES, ...over });
+/** The program is a demo until this day; without a day, a demo. */
+const startOn = async (date) => {
+  await get('/settings');
+  await models.Settings.updateOne({ key: 'main' }, { $set: { loyaltyStartsOn: date } });
+};
+const startedLongAgo = async () => {
+  await resetData();
+  await startOn('2026-01-01');
+  await rulesWith({}).expect(200);
+};
 const card = async (id) => (await get(`/loyalty/${id}`)).body.card;
 const claim = (id, body = { source: 'card', at: 10 }) => post(`/loyalty/${id}/tickets`, body);
 const codes = (res) => [res.status, res.body.code];
 
 describe('loyalty card', () => {
-  beforeEach(resetData);
+  beforeEach(startedLongAgo);
 
   it('is for the panel only', async () => {
     for (const url of ['/api/admin/loyalty', '/api/admin/raffles']) assert.equal((await request(app).get(url)).status, 401);
@@ -122,9 +131,10 @@ describe('loyalty card', () => {
   });
 
   it('starts with the prizes Tiago asked for', async () => {
+    await resetData();
     const { rules } = (await get('/loyalty')).body;
     assert.deepEqual(rules.prizes.map((p) => p.at), [5, 10]);
-    assert.deepEqual([rules.referralEvery, rules.returnDays, rules.ticketMonths, rules.bonusSince], [4, 30, 1, TODAY]);
+    assert.deepEqual([rules.referralEvery, rules.returnDays, rules.ticketMonths], [4, 30, 1]);
   });
 
   it('claims half a card or a full one, keeps the extra bottles and freezes what the ticket says', async () => {
@@ -157,15 +167,14 @@ describe('loyalty card', () => {
     assert.equal(await models.LoyaltyMove.countDocuments(), 1);
   });
 
-  it('a visit within the month fills an extra bottle, from the start day of the rule', async () => {
-    const id = await clientWith('Ana Ruiz', '584141234567', ['2026-10-01', '2026-10-20', TODAY]);
+  it('a visit within the month fills an extra bottle', async () => {
+    const id = await clientWith('Ana Ruiz', '584141234567', ['2026-08-01', '2026-10-20', TODAY]);
+    await rulesWith({ returnBottles: 1 }).expect(200);
     assert.deepEqual((await card(id)).earned, { visits: 3, returns: 1, referrals: 0 });
     assert.equal((await card(id)).filled, 4);
     // A second service on the same day is one more bottle, not a return.
     await visit('584141234567', TODAY);
     assert.deepEqual([(await card(id)).earned.returns, (await card(id)).filled], [1, 5]);
-    await rulesWith({ bonusSince: '' }).expect(200);
-    assert.equal((await card(id)).earned.returns, 2);
     await rulesWith({ returnBottles: 0 }).expect(200);
     assert.equal((await card(id)).filled, 4);
   });
@@ -177,7 +186,7 @@ describe('loyalty card', () => {
     const add = (id, clientId) => post(`/loyalty/${id}/referrals`, { clientId });
     assert.equal((await add(ana, bea).expect(201)).body.card.filled, 1);
     const pending = (await add(ana, carla).expect(201)).body;
-    assert.deepEqual([pending.card.filled, pending.referrals.map((r) => [r.name, r.came])], [1, [['Bea Peña', true], ['Carla Díaz', false]]]);
+    assert.deepEqual([pending.card.filled, pending.referrals.map((r) => [r.name, r.status])], [1, [['Bea Peña', 'came'], ['Carla Díaz', 'pending']]]);
     await visit('584141000003', TODAY);
     assert.equal((await card(ana)).filled, 2);
     assert.equal((await get('/loyalty')).body.items.find((c) => c.id === ana).filled, 2, 'the board counts the same');
@@ -230,12 +239,10 @@ describe('loyalty card', () => {
     assert.deepEqual([c.balance, c.filled, c.missing, c.hasPrize], [-1, 0, 10, false]);
   });
 
-  it('keeps her card when her phone changes, and the start day of the rules counts', async () => {
-    const id = await clientWith('Ana Ruiz', '584141234567', [...days(3), '2026-11-02']);
+  it('keeps her card when her phone changes', async () => {
+    const id = await clientWith('Ana Ruiz', '584141234567', days(4));
     await patch(`/clients/${id}`, { name: 'Ana Ruiz', phone: '0414 765 4321' }).expect(200);
     assert.equal((await get(`/loyalty/${id}`)).body.card.filled, 4);
-    await rulesWith({ since: '2026-11-01' }).expect(200);
-    assert.equal((await card(id)).filled, 1);
   });
 
   it('refuses rules that make no sense', async () => {
@@ -282,7 +289,7 @@ describe('loyalty card', () => {
 });
 
 describe('golden tickets', () => {
-  beforeEach(resetData);
+  beforeEach(startedLongAgo);
   const use = (code, used = true) => patch(`/loyalty/tickets/${code}`, { used });
   const ticketFor = async (body, name = 'Ana Ruiz', phone = '584141234567') => {
     const id = await clientWith(name, phone, days(10));
@@ -323,6 +330,67 @@ describe('golden tickets', () => {
     await at('2027-01-05T14:00:00.000Z', async () => assert.deepEqual((await list('view=expired')).items.map((t) => t.code), [ana.code]));
     assert.deepEqual(codes(await get('/loyalty/tickets/ZZZZZZZZ')), [404, 'TICKET_NOT_FOUND']);
     assert.equal((await request(app).get(`/api/admin/loyalty/tickets/${ana.code}`)).status, 401);
+  });
+});
+
+describe('demo until the program starts', () => {
+  beforeEach(resetData);
+
+  it('is a demo by default, and no screen can start it', async () => {
+    assert.equal((await get('/loyalty')).body.demo, true);
+    assert.equal((await put('/loyalty/rules', { ...RULES, startsOn: TODAY })).status, 422);
+    assert.equal((await patch('/settings', { loyaltyStartsOn: TODAY })).status >= 400, true);
+    await rulesWith({}).expect(200);
+    assert.equal((await get('/settings')).body.settings.loyaltyStartsOn, '');
+    assert.equal((await get('/loyalty')).body.demo, true);
+  });
+
+  it('nothing done in the demo counts once it starts: everyone begins at zero', async () => {
+    const ana = await clientWith('Ana Ruiz', '584141000001', days(12));
+    const bea = await clientWith('Bea Peña', '584141000002', days(1));
+    const carla = await clientWith('Carla Díaz', '584141000003', []);
+    await post(`/loyalty/${ana}/adjust`, { delta: 2, reason: 'Probando' }).expect(201);
+    await post(`/loyalty/${ana}/referrals`, { clientId: bea }).expect(201);
+    await post(`/loyalty/${ana}/referrals`, { clientId: carla }).expect(201);
+    const { ticket } = (await claim(ana).expect(201)).body;
+    assert.equal(ticket.demo, true);
+    assert.equal((await get('/loyalty/tickets')).body.total, 1);
+
+    // The day before it is still a demo; on the day it is not.
+    await startOn('2026-11-17');
+    assert.equal((await get('/loyalty')).body.demo, true);
+    await at('2026-11-17T14:00:00.000Z', async () => {
+      const board = (await get('/loyalty')).body;
+      assert.deepEqual([board.demo, board.summary.active, board.summary.ready], [false, 0, 0]);
+      const fresh = (await get(`/loyalty/${ana}`)).body;
+      assert.deepEqual([fresh.card.balance, fresh.moves.length, fresh.referrals.length], [0, 0, 0]);
+      assert.equal((await get('/loyalty/tickets?view=all')).body.total, 0);
+      assert.deepEqual(codes(await get(`/loyalty/tickets/${ticket.code}`)), [404, 'TICKET_NOT_FOUND']);
+      assert.deepEqual(codes(await patch(`/loyalty/tickets/${ticket.code}`, { used: true })), [404, 'TICKET_NOT_FOUND']);
+
+      // Her first visit after the start fills one bottle, even if she came the week before.
+      await visit('584141000001', '2026-11-17');
+      assert.deepEqual((await card(ana)).earned, { visits: 1, returns: 0, referrals: 0 });
+      // The real card takes moves although the demo left some, and Carla is free to be recommended for real.
+      const real = (await post(`/loyalty/${ana}/adjust`, { delta: 4, reason: 'Cortesía' }).expect(201)).body;
+      assert.equal(real.card.balance, 5);
+      await post(`/loyalty/${bea}/referrals`, { clientId: carla }).expect(201);
+      await visit('584141000003', '2026-11-17');
+      assert.equal((await card(bea)).filled, 1);
+      const issued = (await claim(ana, { source: 'card', at: 5 }).expect(201)).body.ticket;
+      assert.equal(issued.demo, false);
+    });
+  });
+
+  it('one who was already a client before the start does not count as recommended', async () => {
+    const ana = await clientWith('Ana Ruiz', '584141000001', []);
+    const bea = await clientWith('Bea Peña', '584141000002', days(1));
+    await startOn('2026-11-01');
+    await post(`/loyalty/${ana}/referrals`, { clientId: bea }).expect(201);
+    await visit('584141000002', TODAY);
+    const { card: anas, referrals } = (await get(`/loyalty/${ana}`)).body;
+    assert.deepEqual([anas.balance, referrals[0].status], [0, 'before']);
+    assert.equal((await get('/loyalty')).body.items.find((c) => c.id === ana).balance, 0, 'the board counts the same');
   });
 });
 

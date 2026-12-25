@@ -58,10 +58,23 @@ function drawPrize(ctx, text, cx, cy, maxWidth, family) {
   lines.slice(0, 3).forEach((line, i) => ctx.fillText(fitText(ctx, line, { maxWidth, size, minSize: size, weight: 600, family }), cx, top + i * step));
 }
 
+/** Red band across the ticket, between the prize and the name: a demo one must never pass for real. */
+function drawDemoBand(ctx, family) {
+  ctx.save();
+  ctx.translate(WIDTH / 2, 800);
+  ctx.rotate(-0.05);
+  ctx.fillStyle = withAlpha('#B4123B', 0.92);
+  ctx.fillRect(-WIDTH, -46, WIDTH * 2, 92);
+  ctx.fillStyle = '#FFFFFF';
+  setFont(ctx, 700, 50, family);
+  drawSpacedCentered(ctx, 'DEMO · SIN VALIDEZ', 0, 18, 8);
+  ctx.restore();
+}
+
 /**
  * Paints the whole ticket (TICKET_WIDTH × TICKET_HEIGHT).
  * @param {CanvasRenderingContext2D} ctx
- * @param {{ theme: object, ticket: { name, reward, code, startsOn, expiresOn }, businessName: string,
+ * @param {{ theme: object, ticket: { name, reward, code, startsOn, expiresOn, demo? }, businessName: string,
  *   qrText: string, logo?: CanvasImageSource|null }} p  theme: primary, display and sans; the logo already loaded.
  */
 export function drawGoldTicket(ctx, { theme, ticket, businessName, qrText, logo = null }) {
@@ -160,4 +173,5 @@ export function drawGoldTicket(ctx, { theme, ticket, businessName, qrText, logo 
   ctx.textAlign = 'center';
   ctx.fillStyle = INK;
   ctx.fillText(fitText(ctx, 'Muéstralo al llegar. Vale una sola vez.', { maxWidth: inner, size: 32, minSize: 24, weight: 600, family: theme.sans }), cx, 1484);
+  if (ticket.demo) drawDemoBand(ctx, theme.sans);
 }

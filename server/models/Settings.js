@@ -112,14 +112,14 @@ const settingsSchema = new Schema(
         cancelled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
       },
     },
+    // First day of the loyalty program; '' = demo. Not one of the rules on purpose: no screen can change it.
+    loyaltyStartsOn: { type: String, default: '', match: /^(|\d{4}-\d{2}-\d{2})$/ },
     // Loyalty card (beta). Edited from Fidelidad, never from Configuración.
     loyalty: {
       prizes: {
         type: [new Schema({ at: { type: Number, required: true }, reward: { type: String, required: true, maxlength: LOYALTY_LIMITS.rewardMax } }, { _id: false })],
         default: () => DEFAULT_LOYALTY.prizes.map((p) => ({ ...p })),
       },
-      since: { type: String, default: DEFAULT_LOYALTY.since, match: /^(|\d{4}-\d{2}-\d{2})$/ },
-      bonusSince: { type: String, default: DEFAULT_LOYALTY.bonusSince, match: /^(|\d{4}-\d{2}-\d{2})$/ },
       returnBottles: { type: Number, default: DEFAULT_LOYALTY.returnBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },
       returnDays: { type: Number, default: DEFAULT_LOYALTY.returnDays, min: LOYALTY_LIMITS.returnDaysMin, max: LOYALTY_LIMITS.returnDaysMax },
       referralBottles: { type: Number, default: DEFAULT_LOYALTY.referralBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },

@@ -75,7 +75,7 @@ function LoyaltyStrip({ clientId, refreshKey }) {
   return (
     <section aria-label="Fidelidad" className="mt-3 rounded-2xl bg-surface/70 p-4">
       <div className="flex items-baseline justify-between gap-3">
-        <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Fidelidad · beta</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Fidelidad · {data.demo ? 'demo' : 'beta'}</p>
         <p className="text-sm font-semibold text-accent-ink">{cardStatus(data.card)}</p>
       </div>
       <PolishCard filled={data.card.filled} required={data.card.required} className="mx-auto mt-2 max-w-[15rem]" />

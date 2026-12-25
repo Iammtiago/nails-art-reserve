@@ -8,6 +8,8 @@ import { AddParticipant } from '@/components/admin/raffles/AddParticipant';
 import { Badge } from '@/components/ui/Badge';
 import { Button, IconButton } from '@/components/ui/Button';
 
+const STATUS = { came: ['success', 'Ya vino'], pending: ['neutral', 'Aún no viene'], before: ['warning', 'Ya era clienta'] };
+
 /** Clients who came because she recommended them. Each one belongs to a single friend. */
 export function Referrals({ clientId, referrals, onChanged }) {
   const { handleError } = useAdmin();
@@ -52,7 +54,7 @@ export function Referrals({ clientId, referrals, onChanged }) {
           {referrals.map((r) => (
             <li key={r.clientId} className="flex items-center gap-2 py-1">
               <p className="min-w-0 flex-1 truncate text-sm text-ink">{r.name}</p>
-              <Badge tone={r.came ? 'success' : 'neutral'}>{r.came ? 'Ya vino' : 'Aún no viene'}</Badge>
+              <Badge tone={STATUS[r.status][0]}>{STATUS[r.status][1]}</Badge>
               <IconButton
                 icon={X}
                 label={`Quitar a ${r.name} de sus recomendadas`}

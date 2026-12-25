@@ -43,23 +43,6 @@ function PrizeRow({ prize, index, errors, removable, onChange, onRemove }) {
   );
 }
 
-function DateField({ label, hint, value, error, onChange }) {
-  return (
-    <Field label={label} hint={hint} error={error}>
-      {(p) => (
-        <div className="flex gap-2">
-          <Input {...p} type="date" value={value} onChange={(e) => onChange(e.target.value)} />
-          {value ? (
-            <Button variant="ghost" onClick={() => onChange('')} aria-label={`Borrar la fecha de «${label}»`}>
-              Borrar
-            </Button>
-          ) : null}
-        </div>
-      )}
-    </Field>
-  );
-}
-
 function RulesForm({ rules, onSaved, onClose }) {
   const { handleError } = useAdmin();
   const toast = useToast();
@@ -158,14 +141,10 @@ function RulesForm({ rules, onSaved, onClose }) {
         ) : null}
       </Section>
 
-      <Section title="Ticket dorado y fechas">
+      <Section title="Ticket dorado">
         <Field label="Meses para usarlo" error={errors.ticketMonths} className="clear-both">
           {stepper('ticketMonths', 'meses', 1, L.ticketMonthsMax)}
         </Field>
-        <DateField label="Contar visitas desde" hint="Vacío: cuentan todas las de su historial." value={form.since} error={errors.since} onChange={(v) => set('since', v)} />
-        {form.returnBottles ? (
-          <DateField label="Contar «volver pronto» desde" hint="Vacío: también cuenta en las visitas viejas." value={form.bonusSince} error={errors.bonusSince} onChange={(v) => set('bonusSince', v)} />
-        ) : null}
       </Section>
 
       <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">

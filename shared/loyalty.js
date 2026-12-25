@@ -4,7 +4,7 @@
 
 import { BOOKING_CODE_ALPHABET } from './constants.js';
 import { formatDateNumeric } from './format.js';
-import { addMonths, daysInMonth, diffDays } from './time.js';
+import { addMonths, daysInMonth, diffDays, isValidDate } from './time.js';
 
 export const LOYALTY_LIMITS = Object.freeze({
   bottlesMin: 3,
@@ -25,8 +25,6 @@ export const LOYALTY_LIMITS = Object.freeze({
 
 /**
  * prizes: what she can claim with `at` bottles, ascending; the last one is the full card.
- * since: only visits from this day on count ('' = all of them); bonusSince: same for the quick
- * returns (set to the first day of use by a migration, so old visits do not flood the cards).
  * returnBottles / referralBottles: extra bottles, 0 = off. referralEvery: recommended clients per
  * gift, 0 = off. ticketMonths: how long a golden ticket lasts.
  */
@@ -35,8 +33,6 @@ export const DEFAULT_LOYALTY = Object.freeze({
     Object.freeze({ at: 5, reward: '50% de descuento en tus uñas' }),
     Object.freeze({ at: 10, reward: 'Manicura o pedicura gratis' }),
   ]),
-  since: '',
-  bonusSince: '',
   returnBottles: 1,
   returnDays: 30,
   referralBottles: 1,
@@ -62,8 +58,6 @@ export function loyaltyRules(saved) {
   const l = LOYALTY_LIMITS;
   return {
     prizes: validPrizes(saved?.prizes) || d.prizes.map((p) => ({ ...p })),
-    since: textOr(saved?.since, d.since),
-    bonusSince: textOr(saved?.bonusSince, d.bonusSince),
     returnBottles: intIn(saved?.returnBottles, 0, l.bonusMax, d.returnBottles),
     returnDays: intIn(saved?.returnDays, l.returnDaysMin, l.returnDaysMax, d.returnDays),
     referralBottles: intIn(saved?.referralBottles, 0, l.bonusMax, d.referralBottles),
@@ -73,21 +67,27 @@ export function loyaltyRules(saved) {
   };
 }
 
+/**
+ * Until its first day the program is a demo: it fills with every old visit so there is something to
+ * try, and what is done in it never counts afterwards. From that day everyone starts at zero.
+ */
+export const isLoyaltyDemo = (startsOn, today) => !isValidDate(startsOn) || today < startsOn;
+
 /** Bottles on a card: the ones the biggest prize asks for. */
 export const cardSize = (rules) => rules.prizes[rules.prizes.length - 1].at;
 
 /**
- * Visits that came `returnDays` or less after her previous one (of any date). Two appointments on
+ * Visits that came `returnDays` or less after her previous one. Two appointments on
  * the same day are one coming, so they never earn the extra by themselves.
  */
-export function countReturns(dates, { returnDays, bonusSince }) {
+export function countReturns(dates, { returnDays }) {
   const days = [...new Set(dates)].sort();
-  return days.filter((day, i) => i > 0 && day >= bonusSince && diffDays(days[i - 1], day) <= returnDays).length;
+  return days.filter((day, i) => i > 0 && diffDays(days[i - 1], day) <= returnDays).length;
 }
 
-/** What her activity fills, by rule. `dates`: her attended visits; `referrals`: recommended clients who came. */
+/** What her activity fills, by rule. `dates`: her attended visits that count; `referrals`: recommended clients who came. */
 export function earnedBottles({ dates, referrals }, rules) {
-  const visits = dates.filter((d) => d >= rules.since).length;
+  const visits = dates.length;
   const returns = rules.returnBottles ? countReturns(dates, rules) : 0;
   return {
     visits,

@@ -25,13 +25,13 @@ function useGoldImage(ticket) {
   const [attempt, setAttempt] = useState(0);
   const businessName = settings?.businessName || 'Nails Art';
   const logoUrl = settings?.logoUrl;
-  const { code, name, reward, startsOn, expiresOn } = ticket;
+  const { code, name, reward, startsOn, expiresOn, demo } = ticket;
 
   useEffect(() => {
     let url = '';
     let alive = true;
     setImage({ status: 'preparing', blob: null, url: '' });
-    createGoldTicketBlob({ ticket: { code, name, reward, startsOn, expiresOn }, businessName, logoUrl })
+    createGoldTicketBlob({ ticket: { code, name, reward, startsOn, expiresOn, demo }, businessName, logoUrl })
       .then((blob) => {
         if (!alive) return;
         url = URL.createObjectURL(blob);
@@ -42,7 +42,7 @@ function useGoldImage(ticket) {
       alive = false;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [code, name, reward, startsOn, expiresOn, businessName, logoUrl, attempt]);
+  }, [code, name, reward, startsOn, expiresOn, demo, businessName, logoUrl, attempt]);
 
   return { ...image, businessName, retry: () => setAttempt((n) => n + 1) };
 }
@@ -57,7 +57,7 @@ export function GoldTicketModal({ ticket: initial, onClose, onChanged }) {
   const image = useGoldImage(ticket);
   const phase = TICKET_PHASES[ticket.phase];
   const open = ticket.phase === 'active' || ticket.phase === 'scheduled';
-  const text = goldTicketMessage(ticket, image.businessName);
+  const text = ticket.demo ? 'Ticket de prueba, sin validez.' : goldTicketMessage(ticket, image.businessName);
 
   async function run(key, call, message) {
     setBusy(key);
@@ -105,13 +105,15 @@ export function GoldTicketModal({ ticket: initial, onClose, onChanged }) {
       description={`${ticket.name}${ticket.phone ? ` · ${formatPhone(ticket.phone)}` : ''}`}
       footer={
         open ? (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className={`grid gap-2 ${ticket.demo ? '' : 'sm:grid-cols-2'}`}>
             <Button icon={image.status === 'error' ? RotateCw : Share2} onClick={image.status === 'error' ? image.retry : share} loading={busy === 'share'} disabled={image.status === 'preparing' || Boolean(busy)}>
               {image.status === 'error' ? 'Reintentar imagen' : 'Compartir imagen'}
             </Button>
-            <Button variant="whatsapp" icon={MessageCircle} href={whatsappLink(ticket.phone, text)} target="_blank" rel="noopener noreferrer">
-              Abrir su chat
-            </Button>
+            {ticket.demo ? null : (
+              <Button variant="whatsapp" icon={MessageCircle} href={whatsappLink(ticket.phone, text)} target="_blank" rel="noopener noreferrer">
+                Abrir su chat
+              </Button>
+            )}
           </div>
         ) : null
       }
@@ -120,6 +122,7 @@ export function GoldTicketModal({ ticket: initial, onClose, onChanged }) {
         <Badge tone={phase.tone}>{phase.label}</Badge>
         <p className="font-mono text-sm font-bold tracking-wider text-ink">{formatGoldCode(ticket.code)}</p>
       </div>
+      {ticket.demo ? <p className="mt-3 rounded-xl bg-warning-soft px-3 py-2 text-sm font-medium text-warning">Es de prueba: no se lo envíes a la clienta.</p> : null}
       <div className="mx-auto mt-3 grid aspect-[2/3] w-full max-w-[19rem] place-items-center overflow-hidden rounded-2xl bg-primary-soft/60" aria-live="polite">
         {image.status === 'ready' ? (
           <img

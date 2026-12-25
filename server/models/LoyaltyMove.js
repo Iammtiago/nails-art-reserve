@@ -39,6 +39,8 @@ const loyaltyMoveSchema = new Schema(
     reason: { type: String, default: '', maxlength: LOYALTY_LIMITS.reasonMax },
     ticket: { type: ticketSchema },
     by: { type: String, required: true },
+    // Made while the program was a demo: kept, but it never counts once it starts.
+    demo: { type: Boolean, default: false },
   },
   { timestamps: { createdAt: true, updatedAt: false } },
 );

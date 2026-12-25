@@ -280,7 +280,9 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **Regla para otros sistemas:** el ticket vive **dentro** del movimiento que lo paga (`LoyaltyMove.ticket`). Una sola escritura cobra y crea el ticket, sin transacciones. Anular solo cambia `ticket.status`; los anulados no suman en el saldo.
 - «Vencido» no se guarda: sale de `expiresOn` y del día del negocio. Usar o anular es una actualización condicionada al estado, así dos toques no lo gastan dos veces.
 - Una recomendada pertenece a una sola amiga (`Client.referredBy`, escrito solo si está vacío).
-- La migración `2026-12-25-loyalty-bonus-from-today` pone `bonusSince` en el primer día de uso: sin eso, el historial entero llenaría todas las tarjetas de golpe. Las migraciones ahora aceptan una función.
+- **Demo y estreno:** `Settings.loyaltyStartsOn` vacío o futuro = demo (`isLoyaltyDemo`). No está en las reglas ni en ningún formulario, a propósito. Lo de la demo va marcado (`LoyaltyMove.demo`, `Client.demoReferredBy`) y el modo real nunca lo lee; no se borra nada.
+- **Para activarlo, solo cuando Tiago diga el día:** agregar a `MIGRATIONS` en `server/services/settings.service.js` `{ id: '<hoy>-loyalty-starts', update: { $set: { loyaltyStartsOn: 'AAAA-MM-DD' } } }` y desplegar. Puede ser un día futuro: cambia solo a medianoche del negocio.
+- `seq` cuenta juntos los movimientos de demo y los reales: su índice único es por clienta.
 - El ticket se dibuja en el navegador (`shared/gold-ticket-draw.js`): no depende del módulo nativo y funciona igual en Cloudflare.
 - **Trampa:** en zod, el `superRefine` de un objeto puede correr aunque un arreglo haya fallado su mínimo; hay que cuidar la lista vacía o responde 500.
 - Pruebas: `server/test/loyalty.test.js`, `shared/test/loyalty-rules.test.js`.

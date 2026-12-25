@@ -439,8 +439,6 @@ export const loyaltyRulesSchema = z
       .min(1, 'Deja al menos un premio.')
       .max(LOYALTY_LIMITS.prizesMax, `Máximo ${LOYALTY_LIMITS.prizesMax} premios.`)
       .transform((list) => [...list].sort((a, b) => a.at - b.at)),
-    since: z.union([z.literal(''), dateString]),
-    bonusSince: z.union([z.literal(''), dateString]),
     returnBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),
     returnDays: wholeIn(LOYALTY_LIMITS.returnDaysMin, LOYALTY_LIMITS.returnDaysMax),
     referralBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),

@@ -96,7 +96,7 @@ export async function purgeClient(id, admin) {
     appointments: appointments.map(plain),
     loyaltyMoves: loyaltyMoves.map(plain),
   });
-  await Client.updateMany({ referredBy: client._id }, { $unset: { referredBy: 1 } });
+  for (const field of ['referredBy', 'demoReferredBy']) await Client.updateMany({ [field]: client._id }, { $unset: { [field]: 1 } });
   const { deletedCount } = await Appointment.deleteMany({ _id: { $in: appointments.map((a) => a._id) } });
   await LoyaltyMove.deleteMany({ clientId: client._id });
   await Client.deleteOne({ _id: client._id });

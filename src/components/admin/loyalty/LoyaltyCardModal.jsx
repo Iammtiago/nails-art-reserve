@@ -79,7 +79,7 @@ function AdjustForm({ clientId, onDone, onCancel }) {
 /** What her activity filled, one line per rule. */
 function Earned({ card, rules }) {
   const { visits, returns, referrals } = card.earned;
-  const lines = [[`Visitas atendidas${rules.since ? ' que cuentan' : ''}`, visits]];
+  const lines = [['Visitas atendidas', visits]];
   if (returns && rules.returnBottles) lines.push([`Volvió en ${rules.returnDays} días o menos (${returns})`, returns * rules.returnBottles]);
   if (referrals && rules.referralBottles) lines.push([`Recomendadas que vinieron (${referrals})`, referrals * rules.referralBottles]);
   return lines.map(([label, value]) => (
@@ -136,6 +136,7 @@ export function LoyaltyCardModal({ client, onClose, onChanged }) {
     const { card, moves, referrals, rules } = data;
     body = (
       <>
+        {data.demo ? <p className="mb-3 rounded-xl bg-warning-soft px-3 py-2 text-sm font-medium text-warning">Demo: lo que hagas aquí no contará cuando empiece el programa.</p> : null}
         <section aria-label="Tarjeta" className="rounded-2xl bg-secondary-soft/60 p-4 sm:p-5">
           <div className="flex items-baseline justify-between gap-3">
             <p className="font-display text-3xl font-semibold leading-none text-ink">

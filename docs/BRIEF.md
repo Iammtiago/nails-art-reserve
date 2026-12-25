@@ -135,8 +135,14 @@ Los cinco se editan en Configuración; el panel avisa si una combinación no pas
 - Cada cuenta puede ponerle una contraseña nueva a otra (así se recupera un olvido) sin pedir la anterior; para la propia se pide la actual.
 - Los índices se crean en la primera conexión de cada instancia (idempotente): el índice único de horarios es lo que impide la doble reserva y no puede faltar.
 
+- **Fidelidad y sorteos (beta, 2026-12-24), solo en el panel.** De Tiago: 10 visitas, pinturas que se llenan y una sección para crear sorteos. Supuestos: cada «Asistió» es una pintura; en los sorteos, por defecto, una oportunidad por visita; no se avisa nada a la clienta. No se encontró el plan escrito de los sorteos: esta versión es una propuesta.
+- **Premios y ticket dorado (2026-12-24).** De Tiago: ticket dorado con inicio y máximo de 1 mes; una pintura por recomendada y otra por volver en menos del mes; cada 4 recomendadas, una manicura gratis; 10 pinturas, manicura o pedicura gratis; a la mitad, 50 % de descuento. Supuestos: cada premio gasta sus pinturas (se elige uno u otro); la recomendada cuenta cuando viene a su primera cita; «menos del mes» son 30 días entre visitas atendidas; el ticket se comparte a mano.
+- **Estreno (2026-12-24, de Tiago).** Fidelidad cuenta desde el estreno, no las visitas viejas. Queda como demo hasta que Tiago avise el día. Supuestos: lo hecho en la demo no cuenta después; quien ya era clienta antes del estreno no cuenta como recomendada; los sorteos no son parte de la demo.
+- Cloudflare: Worker `nails-art` en `nailsart.arcus-systems.dev`, con la misma base de Atlas.
+
 **PENDIENTE**
 
+- Publicar en Cloudflare y pasar WhatsApp: cuando Tiago lo ordene (`docs/DESPLIEGUE-CLOUDFLARE.md`).
 - Confirmar WhatsApp, horario y dirección reales con el salón.
 - Precios de los servicios (si se quieren mostrar).
 - Logo en alta resolución o vectorial (hoy se usa el JPG recibido).

@@ -7,7 +7,7 @@ const purgeLogSchema = new Schema(
   {
     adminId: { type: String, required: true },
     username: { type: String, required: true },
-    entity: { type: String, enum: ['client', 'appointment'], required: true },
+    entity: { type: String, enum: ['client', 'appointment', 'raffle'], required: true },
     entityId: { type: String, required: true },
     summary: { type: String, required: true },
     snapshot: { type: Schema.Types.Mixed, required: true },

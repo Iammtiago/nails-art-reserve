@@ -192,6 +192,39 @@ Cuerpo `{ range, refresh? }` → `{ insight: { range, period, model, summary, fi
 - La espera por Gemini es de 10 s como máximo y nunca pasa del tiempo que le queda a la petición para terminar antes del límite de 15 s de Vercel (se reserva 1 s para guardar y responder).
 - Errores: `503 AI_NOT_CONFIGURED` (falta `GEMINI_API_KEY` en Vercel), `429 AI_QUOTA` (Google agotó la cuota gratuita), `504 AI_TIMEOUT` (la IA no respondió a tiempo), `502 AI_KEY_INVALID` (Google rechazó la clave), `502 AI_MODEL_INVALID` (Google no reconoce `GEMINI_MODEL`), `422 AI_NO_DATA`, `502 AI_BAD_OUTPUT` (respuesta vacía, bloqueada o con otro formato), `502 AI_UNAVAILABLE`, `422 VALIDATION`.
 
+### Fidelidad (beta)
+
+La tarjeta no se guarda. `balance` = visitas atendidas + `returns × returnBottles` + `referrals × referralBottles` + movimientos no anulados. Solo cuenta lo ocurrido desde `loyaltyStartsOn`.
+
+`loyaltyStartsOn` (en `GET /api/admin/settings`, solo lectura): primer día del programa. Vacío o futuro = **demo**: cuentan todas las visitas viejas y los tickets, ajustes y recomendadas se guardan aparte (`demo: true`); al empezar dejan de verse y no cuentan. Las respuestas de tarjetas traen `demo`.
+
+`card`: `{ id, name, phone, lastVisitDate, balance, required, filled, missing, full, extra, options: [{ at, reward }], earned: { visits, returns, referrals }, referralGifts, referralToward, hasPrize, tickets }`.
+
+`rules`: `{ prizes: [{ at, reward }] (1–4), returnBottles (0–3), returnDays (7–90), referralBottles (0–3), referralEvery (0–20, 0 = apagado), referralReward, ticketMonths (1–12) }`.
+
+- `GET /api/admin/loyalty?q=&view=all|ready&page=&limit=` → `{ items: [card], total, page, limit, pages, summary: { clients, active, ready }, rules, now }`. `ready` = con algún premio por entregar.
+- `PUT /api/admin/loyalty/rules` recibe `rules` completo → `{ rules }`. Los tickets ya creados no cambian.
+- `GET /api/admin/loyalty/:id` → `{ card, referrals: [{ clientId, name, phone, status: came|pending|before }], moves, rules, now, demo }`. `before` = ya era clienta antes del estreno; no cuenta.
+- `POST /api/admin/loyalty/:id/adjust` `{ delta (−20 a 20, no 0), reason }` → `201`. `422 NOT_ENOUGH`.
+- `POST /api/admin/loyalty/:id/referrals` `{ clientId }` → `201`. `409 ALREADY_REFERRED` o `REFERRAL_LOOP`; `422 SELF_REFERRAL`. `DELETE …/:id/referrals/:clientId` la quita.
+- `POST /api/admin/loyalty/:id/tickets` `{ source: "card", at, startsOn? }` o `{ source: "referrals", startsOn? }` → `201` con la tarjeta y `ticket`. `422 NOT_ENOUGH` o `BAD_START`; `409 PRIZE_CHANGED` o `CARD_CHANGED`.
+
+`ticket`: `{ id, code (8), clientId, name, phone, reward, source, bottles, referrals, startsOn, expiresOn, phase: active|scheduled|used|expired|cancelled, daysLeft, closedAt, closedBy, createdAt, by, demo }`.
+
+- `GET /api/admin/loyalty/tickets?q=&view=active|used|expired|all&page=&limit=` → lista y `summary`. `q` busca por clienta o código.
+- `GET /api/admin/loyalty/tickets/:code` → `{ ticket, now }`. `404 TICKET_NOT_FOUND`.
+- `PATCH /api/admin/loyalty/tickets/:code` `{ used }`. `422 TICKET_NOT_STARTED` o `TICKET_EXPIRED`; `409 TICKET_CLOSED` o `TICKET_NOT_USED`.
+- `POST /api/admin/loyalty/tickets/:code/cancel`: solo sin usar (vencido o no); devuelve lo que costó.
+
+### Sorteos (beta)
+
+- `GET /api/admin/raffles` → `{ items, today }` · `POST /api/admin/raffles` · `GET|PUT /api/admin/raffles/:id`. Cuerpo: `{ title, prize, startDate, endDate, entryMode: visits|client, winnersCount (1–10) }`.
+- El detalle es `{ raffle, entries: [{ clientId, name, phone, chances, added }], excluded, today }`. `raffle.phase`: `scheduled`, `open`, `ready`, `drawn` o `cancelled`.
+- `POST …/:id/entries` `{ clientId }` agrega o vuelve a incluir · `DELETE …/:id/entries/:clientId` la saca.
+- `POST …/:id/draw` `{ early }`. Antes del último día exige `early: true` (`422 STILL_RUNNING`). También `NOT_STARTED` y `NOT_ENOUGH_PARTICIPANTS`. Se hace una sola vez: `409 NOT_OPEN` o `RAFFLE_CHANGED`.
+- `POST …/:id/winners/:clientId/replace` `{ reason }` elige otra de la lista guardada · `PATCH …/:id/winners/:clientId` `{ delivered }`.
+- `POST …/:id/cancel`. Borrar para siempre: `DELETE /api/admin/super/raffles/:id`, solo en modo superadmin.
+
 ## WhatsApp
 
 Rutas del panel montadas en `/api/admin/whatsapp` (requieren sesión). Las que hablan con Evolution responden `503 WHATSAPP_NOT_CONFIGURED` si faltan `EVOLUTION_API_URL` o `EVOLUTION_API_KEY`. Detalle del funcionamiento en [`CAMBIOS-WHATSAPP.md`](CAMBIOS-WHATSAPP.md).

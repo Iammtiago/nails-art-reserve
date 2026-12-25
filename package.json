@@ -21,7 +21,11 @@
     "test:shared": "node --test \"shared/test/**/*.test.js\"",
     "db:indexes": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/sync-indexes.js",
     "admin:create": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/create-admin.js",
-    "seed:demo": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/seed-demo.js"
+    "seed:demo": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/seed-demo.js",
+    "cf:build": "node scripts/cf-build.mjs",
+    "cf:check": "npm run cf:build && wrangler deploy --dry-run --outdir .open-next/dry-run",
+    "cf:preview": "wrangler dev --port 8791",
+    "cf:deploy": "npm run cf:build && wrangler deploy"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.100",
@@ -40,10 +44,12 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@opennextjs/cloudflare": "^1.21.2",
     "autoprefixer": "^10.4.21",
     "mongodb-memory-server-core": "^11.3.0",
     "postcss": "^8.5.6",
     "supertest": "^7.3.2",
-    "tailwindcss": "^3.4.19"
+    "tailwindcss": "^3.4.19",
+    "wrangler": "^4.177.0"
   }
 }

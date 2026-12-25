@@ -42,9 +42,10 @@ import { getAnalytics } from '../services/analytics.service.js';
 import { addBlockedDate, getCalendar, removeBlockedDate } from '../services/calendar.service.js';
 import { generateInsight, getSavedInsight } from '../services/insights.service.js';
 import { getClientDetail, listClients, updateClient } from '../services/client.service.js';
-import { lockSuper, purgeAppointment, purgeClient, requireSuper, superStatus, unlockSuper } from '../services/super.service.js';
+import { lockSuper, purgeAppointment, purgeClient, purgeRaffle, requireSuper, superStatus, unlockSuper } from '../services/super.service.js';
 import { notifyAppointment } from '../services/notification.service.js';
 import { getSettingsDoc, toAdminSettings } from '../services/settings.service.js';
+import { loyaltyRouter, rafflesRouter } from './loyalty.routes.js';
 import { whatsappRouter } from './whatsapp.routes.js';
 
 // Every route here is mounted behind requireAdmin.
@@ -194,6 +195,15 @@ adminRouter.delete('/super/clients/:id', requireSuper, validate(idParamSchema, '
 adminRouter.delete('/super/appointments/:id', requireSuper, validate(idParamSchema, 'params'), async (req, res) => {
   res.json(await purgeAppointment(req.valid.params.id, req.admin));
 });
+
+adminRouter.delete('/super/raffles/:id', requireSuper, validate(idParamSchema, 'params'), async (req, res) => {
+  res.json(await purgeRaffle(req.valid.params.id, req.admin));
+});
+
+// ---------- loyalty and raffles (beta) ----------
+
+adminRouter.use('/loyalty', loyaltyRouter);
+adminRouter.use('/raffles', rafflesRouter);
 
 // ---------- WhatsApp (Evolution API) ----------
 

@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import { APPOINTMENT_STATUS, SUPER_COOKIE, SUPER_MINUTES } from '../../shared/constants.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { env } from '../config/env.js';
-import { Appointment, Client, PurgeLog } from '../models/index.js';
+import { Appointment, Client, LoyaltyMove, PurgeLog, Raffle } from '../models/index.js';
 import { hit, peek, tooMany } from './rate-limit.service.js';
 import { sessionCookieOptions, sessionSecret } from './auth.service.js';
 
@@ -82,16 +82,23 @@ async function audit(admin, entity, entityId, summary, snapshot) {
   await PurgeLog.create({ adminId: admin.id, username: admin.username, entity, entityId: String(entityId), summary, snapshot });
 }
 
-/** Deletes a client and every appointment booked with their phone. */
+/**
+ * Deletes a client, every appointment booked with their phone and her loyalty card. Raffles already
+ * drawn keep their result (they are the record of who won); open ones stop listing her.
+ */
 export async function purgeClient(id, admin) {
   const client = await Client.findById(id).lean();
   if (!client) throw notFound('Esa clienta ya no existe.');
   const appointments = await Appointment.find({ clientPhone: client.phone, kind: { $ne: 'block' } }).lean();
+  const loyaltyMoves = await LoyaltyMove.find({ clientId: client._id }).lean();
   await audit(admin, 'client', client._id, `Clienta ${client.name} (${client.phone}) y ${appointments.length} cita(s)`, {
     client: plain(client),
     appointments: appointments.map(plain),
+    loyaltyMoves: loyaltyMoves.map(plain),
   });
+  for (const field of ['referredBy', 'demoReferredBy']) await Client.updateMany({ [field]: client._id }, { $unset: { [field]: 1 } });
   const { deletedCount } = await Appointment.deleteMany({ _id: { $in: appointments.map((a) => a._id) } });
+  await LoyaltyMove.deleteMany({ clientId: client._id });
   await Client.deleteOne({ _id: client._id });
   return { deleted: { clients: 1, appointments: deletedCount } };
 }
@@ -115,4 +122,13 @@ export async function purgeAppointment(id, admin) {
     ], { updatePipeline: true });
   }
   return { deleted: { appointments: 1 } };
+}
+
+/** Deletes one raffle for good, drawn or not. */
+export async function purgeRaffle(id, admin) {
+  const raffle = await Raffle.findById(id).lean();
+  if (!raffle) throw notFound('Ese sorteo ya no existe.');
+  await audit(admin, 'raffle', raffle._id, `Sorteo «${raffle.title}» (${raffle.startDate} a ${raffle.endDate})`, plain(raffle));
+  await Raffle.deleteOne({ _id: raffle._id });
+  return { deleted: { raffles: 1 } };
 }

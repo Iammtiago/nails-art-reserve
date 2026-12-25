@@ -467,6 +467,11 @@
     animation: stroke-in 1100ms cubic-bezier(0.16, 1, 0.3, 1) 150ms both;
   }
 
+  /* Loyalty card: the color rises inside each polish bottle. */
+  .polish-fill {
+    animation: polish-rise 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
   /* ---------- Misc ---------- */
 
   .chip {
@@ -514,6 +519,15 @@
   }
   to {
     clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes polish-rise {
+  from {
+    transform: translate(-6px, 40px);
+  }
+  to {
+    transform: translate(0, 0);
   }
 }
 

@@ -8,7 +8,9 @@ import {
   SLOT_DURATION_OPTIONS,
   TICK_MINUTES,
 } from './constants.js';
+import { GOLD_CODE_REGEX, LOYALTY_LIMITS, cleanGoldCode } from './loyalty.js';
 import { normalizePhone } from './phone.js';
+import { RAFFLE_ENTRY_MODES, RAFFLE_LIMITS } from './raffle.js';
 import { REMINDER_MINUTES_OPTIONS, REMINDER_MODES, REMINDER_TIME_OPTIONS, TEMPLATE_MAX_CHARS } from './whatsapp-messages.js';
 import { diffDays, isValidDate, isValidTime, toMinutes } from './time.js';
 
@@ -412,6 +414,94 @@ export const settingsUpdateSchema = z
     notifications: notificationsSchema,
   })
   .partial();
+
+// ---------- loyalty and raffles (beta) ----------
+
+const cleanText = (min, max, emptyMessage) =>
+  z
+    .string({ error: emptyMessage })
+    .transform((v) => v.replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(min, emptyMessage).max(max, `Máximo ${max} caracteres.`));
+
+export const loyaltyQuerySchema = z.object({
+  q: searchParam,
+  view: z.enum(['all', 'ready']).default('all'),
+  page: pageParam,
+  limit: limitParam,
+});
+
+const wholeIn = (min, max) => z.number({ error: 'Usa un número entero.' }).int('Usa un número entero.').min(min, `Mínimo ${min}.`).max(max, `Máximo ${max}.`);
+
+export const loyaltyRulesSchema = z
+  .strictObject({
+    prizes: z
+      .array(z.strictObject({ at: wholeIn(1, LOYALTY_LIMITS.bottlesMax), reward: cleanText(LOYALTY_LIMITS.rewardMin, LOYALTY_LIMITS.rewardMax, 'Escribe el premio.') }))
+      .min(1, 'Deja al menos un premio.')
+      .max(LOYALTY_LIMITS.prizesMax, `Máximo ${LOYALTY_LIMITS.prizesMax} premios.`)
+      .transform((list) => [...list].sort((a, b) => a.at - b.at)),
+    returnBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),
+    returnDays: wholeIn(LOYALTY_LIMITS.returnDaysMin, LOYALTY_LIMITS.returnDaysMax),
+    referralBottles: wholeIn(0, LOYALTY_LIMITS.bonusMax),
+    referralEvery: wholeIn(0, LOYALTY_LIMITS.referralEveryMax),
+    referralReward: cleanText(LOYALTY_LIMITS.rewardMin, LOYALTY_LIMITS.rewardMax, 'Escribe el premio.'),
+    ticketMonths: wholeIn(1, LOYALTY_LIMITS.ticketMonthsMax),
+  })
+  .superRefine((v, ctx) => {
+    if (new Set(v.prizes.map((p) => p.at)).size !== v.prizes.length) ctx.addIssue({ code: 'custom', path: ['prizes'], message: 'Hay dos premios con las mismas pinturas.' });
+    // An empty list already has its own error, and this check still runs.
+    else if (v.prizes.length && v.prizes[v.prizes.length - 1].at < LOYALTY_LIMITS.bottlesMin) ctx.addIssue({ code: 'custom', path: ['prizes'], message: `El premio mayor pide al menos ${LOYALTY_LIMITS.bottlesMin} pinturas.` });
+  });
+
+/** `at`: bottles of the chosen prize (source 'card'). Without startsOn it is valid from today. */
+export const loyaltyTicketSchema = z.discriminatedUnion('source', [
+  z.strictObject({ source: z.literal('card'), at: wholeIn(1, LOYALTY_LIMITS.bottlesMax), startsOn: dateString.optional() }),
+  z.strictObject({ source: z.literal('referrals'), startsOn: dateString.optional() }),
+]);
+export const loyaltyTicketsQuerySchema = z.object({
+  q: searchParam,
+  view: z.enum(['active', 'used', 'expired', 'all']).default('active'),
+  page: pageParam,
+  limit: limitParam,
+});
+export const goldCodeParamsSchema = z.object({ code: z.string().transform(cleanGoldCode).pipe(z.string().regex(GOLD_CODE_REGEX, 'Código inválido.')) });
+export const loyaltyTicketUseSchema = z.strictObject({ used: z.boolean() });
+export const loyaltyReferralSchema = z.strictObject({ clientId: objectIdString });
+export const loyaltyReferralParamsSchema = z.object({ id: objectIdString, clientId: objectIdString });
+
+export const loyaltyAdjustSchema = z.strictObject({
+  delta: z
+    .number({ error: 'Indica cuántas pinturas.' })
+    .int('Usa un número entero.')
+    .min(-LOYALTY_LIMITS.adjustMax, `Máximo ${LOYALTY_LIMITS.adjustMax} a la vez.`)
+    .max(LOYALTY_LIMITS.adjustMax, `Máximo ${LOYALTY_LIMITS.adjustMax} a la vez.`)
+    .refine((v) => v !== 0, 'Indica cuántas pinturas.'),
+  reason: cleanText(LOYALTY_LIMITS.reasonMin, LOYALTY_LIMITS.reasonMax, 'Escribe el motivo.'),
+});
+
+export const raffleSchema = z
+  .strictObject({
+    title: cleanText(RAFFLE_LIMITS.titleMin, RAFFLE_LIMITS.titleMax, 'Ponle un nombre al sorteo.'),
+    prize: cleanText(RAFFLE_LIMITS.prizeMin, RAFFLE_LIMITS.prizeMax, 'Escribe el premio.'),
+    startDate: dateString,
+    endDate: dateString,
+    entryMode: z.enum(RAFFLE_ENTRY_MODES, { error: 'Elige cómo participan.' }),
+    winnersCount: z
+      .number({ error: 'Indica cuántas ganadoras.' })
+      .int('Usa un número entero.')
+      .min(1, 'Al menos una ganadora.')
+      .max(RAFFLE_LIMITS.winnersMax, `Máximo ${RAFFLE_LIMITS.winnersMax} ganadoras.`),
+  })
+  .superRefine((v, ctx) => {
+    if (v.endDate < v.startDate) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'Debe ser igual o posterior al inicio.' });
+    else if (diffDays(v.startDate, v.endDate) > RAFFLE_LIMITS.rangeMaxDays) ctx.addIssue({ code: 'custom', path: ['endDate'], message: 'Máximo un año.' });
+  });
+
+export const raffleClientSchema = z.strictObject({ clientId: objectIdString });
+export const raffleClientParamsSchema = z.object({ id: objectIdString, clientId: objectIdString });
+/** `early`: the panel confirmed that it draws before the last day of the raffle. */
+export const raffleDrawSchema = z.strictObject({ early: z.boolean().default(false) });
+export const raffleReplaceSchema = z.strictObject({ reason: cleanText(3, RAFFLE_LIMITS.reasonMax, 'Escribe el motivo.') });
+export const raffleDeliveredSchema = z.strictObject({ delivered: z.boolean() });
 
 /** Flattens zod issues into the API error format: [{ path, message }]. */
 export function issuesToDetails(error) {

@@ -1,0 +1,31 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Cloudflare Worker of Nails Art. Guide: docs/DESPLIEGUE-CLOUDFLARE.md
+  "name": "nails-art",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "nailsart.arcus-systems.dev", "custom_domain": true }],
+  "alias": {
+    // These two packages also ship a browser build, which cannot open connections or draw the QR here.
+    "mongoose": "./node_modules/mongoose/index.js",
+    "qrcode": "./node_modules/qrcode/lib/index.js",
+    "@napi-rs/canvas": "./cloudflare/null-module.js",
+    "mongodb-memory-server-core": "./cloudflare/null-module.js"
+  },
+  // The API with its MongoDB connection (cloudflare/api-object.js).
+  "durable_objects": { "bindings": [{ "name": "API", "class_name": "NailsApi" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NailsApi"] }],
+  // WhatsApp jobs, in UTC (cloudflare/jobs.js). They do nothing until the EVOLUTION_* secrets exist.
+  "triggers": { "crons": ["*/10 * * * *", "*/5 * * * *", "0,10,20,30 10 * * *"] },
+  "observability": { "enabled": true },
+  // Secrets (wrangler secret put): MONGODB_URI, CRON_SECRET, and if used ADMIN_SESSION_SECRET,
+  // GEMINI_API_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE. Never written here.
+  "vars": {
+    "NODE_ENV": "production",
+    "APP_URL": "https://nailsart.arcus-systems.dev"
+  }
+}

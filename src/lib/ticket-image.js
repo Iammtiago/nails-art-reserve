@@ -2,6 +2,8 @@
 // live CSS variables, so the image follows the palette set in Configuración. The drawing itself
 // is shared/ticket-draw.js, the same one the server uses for the image sent by WhatsApp.
 
+import { drawGoldTicket } from '@shared/gold-ticket-draw.js';
+import { goldTicketUrl } from '@shared/loyalty.js';
 import { TICKET_HEIGHT, TICKET_WIDTH, drawTicket } from '@shared/ticket-draw.js';
 
 const IMAGE_TIMEOUT_MS = 8000;
@@ -64,10 +66,15 @@ function canvasToBlob(canvas) {
   });
 }
 
-/**
- * Draws the ticket and returns a PNG Blob (1080 × 1620).
- * @param {{ appointment: object, businessName: string, logoUrl?: string, instagramUrl?: string }} p
- */
+function newCanvas() {
+  const canvas = document.createElement('canvas');
+  canvas.width = TICKET_WIDTH;
+  canvas.height = TICKET_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas no disponible.');
+  return { canvas, ctx };
+}
+
 /** Same URL the server puts in the QR (server/lib/qr.js): opens the scanner with the code. */
 function verificationUrlFor(code) {
   return `${window.location.origin}/admin/escanear?codigo=${encodeURIComponent(String(code || '').toUpperCase())}`;
@@ -81,11 +88,7 @@ export async function createTicketBlob({ appointment, businessName, logoUrl, ins
   const theme = readTheme();
   const [, logo, qr] = await Promise.allSettled([waitForFonts(theme), loadImage(logoUrl || '/logo.png'), loadImage(appointment.qrDataUrl)]);
 
-  const canvas = document.createElement('canvas');
-  canvas.width = TICKET_WIDTH;
-  canvas.height = TICKET_HEIGHT;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas no disponible.');
+  const { canvas, ctx } = newCanvas();
   drawTicket(ctx, {
     theme,
     appointment,
@@ -94,6 +97,21 @@ export async function createTicketBlob({ appointment, businessName, logoUrl, ins
     qrText: appointment.qrText || verificationUrlFor(appointment.bookingCode),
     logo: logo.status === 'fulfilled' ? logo.value : null,
     qrImage: qr.status === 'fulfilled' ? qr.value : null,
+  });
+  return canvasToBlob(canvas);
+}
+
+/** The golden ticket of a loyalty prize (shared/gold-ticket-draw.js) as a PNG Blob (1080 × 1620). */
+export async function createGoldTicketBlob({ ticket, businessName, logoUrl }) {
+  const theme = readTheme();
+  const [, logo] = await Promise.allSettled([waitForFonts(theme), loadImage(logoUrl || '/logo.png')]);
+  const { canvas, ctx } = newCanvas();
+  drawGoldTicket(ctx, {
+    theme,
+    ticket,
+    businessName,
+    qrText: goldTicketUrl(window.location.origin, ticket.code),
+    logo: logo.status === 'fulfilled' ? logo.value : null,
   });
   return canvasToBlob(canvas);
 }
@@ -123,10 +141,11 @@ function prefersShareSheet() {
 
 /**
  * Saves the ticket image. Call it straight from the click handler (iOS needs the user gesture).
+ * `text` travels with the image in the share sheet.
  * @returns {Promise<'shared'|'downloaded'|'cancelled'>}
  */
-export async function saveTicketImage(blob, code) {
-  const fileName = `nails-art-cita-${String(code || 'ticket').toUpperCase()}.png`;
+export async function saveTicketImage(blob, code, { prefix = 'nails-art-cita', title = 'Mi cita', text } = {}) {
+  const fileName = `${prefix}-${String(code || 'ticket').toUpperCase()}.png`;
   let file = null;
   try {
     file = new File([blob], fileName, { type: 'image/png' });
@@ -136,7 +155,7 @@ export async function saveTicketImage(blob, code) {
 
   if (file && prefersShareSheet() && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: 'Mi cita' });
+      await navigator.share({ files: [file], title, ...(text ? { text } : {}) });
       return 'shared';
     } catch (error) {
       if (error?.name === 'AbortError') return 'cancelled';

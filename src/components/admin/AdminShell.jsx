@@ -11,6 +11,7 @@ import { LoadingState } from '@/components/ui/States';
 import { useToast } from '@/components/ui/Toast';
 import { AdminContext } from './AdminContext';
 import { LoginScreen } from './LoginScreen';
+import { PolishIcon } from './loyalty/PolishCard';
 import { SuperBanner, SuperModeProvider } from './SuperMode';
 
 export const ADMIN_NAV = [
@@ -24,13 +25,15 @@ export const ADMIN_NAV = [
 // Outside the bottom bar (five items already fill a 360 px screen): sidebar on desktop, top bar on mobile.
 const ACCOUNTS_NAV = { href: '/admin/cuentas', label: 'Cuentas', icon: UserCog };
 const WHATSAPP_NAV = { href: '/admin/whatsapp', label: 'WhatsApp', icon: MessageCircle };
+// Beta. On a phone it is reached from Clientes (the top bar has no room for one more icon).
+const LOYALTY_NAV = { href: '/admin/fidelidad', label: 'Fidelidad', icon: PolishIcon, beta: true };
 const ANALYTICS_NAV = { href: '/admin/analisis', label: 'Análisis', icon: ChartLine };
 
-// Sidebar order: Análisis and WhatsApp right before Configuración, Cuentas last.
+// Sidebar order: Fidelidad, Análisis and WhatsApp right before Configuración, Cuentas last.
 const SIDEBAR_NAV = (() => {
   const items = [...ADMIN_NAV];
   const at = items.findIndex((item) => item.href === '/admin/configuracion');
-  items.splice(at < 0 ? items.length : at, 0, ANALYTICS_NAV, WHATSAPP_NAV);
+  items.splice(at < 0 ? items.length : at, 0, LOYALTY_NAV, ANALYTICS_NAV, WHATSAPP_NAV);
   return [...items, ACCOUNTS_NAV];
 })();
 
@@ -70,6 +73,7 @@ function NavLink({ item, active, compact }) {
       {active ? <span aria-hidden="true" className="absolute -left-3 top-1/2 h-6 w-1 -translate-y-1/2 rounded-r-full bg-secondary" /> : null}
       <Icon aria-hidden="true" className={`h-5 w-5 ${active ? '' : 'text-secondary'}`} />
       {item.label}
+      {item.beta ? <span className="ml-auto rounded-full bg-white/15 px-2 py-0.5 text-[0.68rem] font-semibold text-white">Beta</span> : null}
     </Link>
   );
 }
@@ -235,7 +239,12 @@ export function AdminShell({ children }) {
       >
         <div className="glass-deep flex gap-1 rounded-3xl p-1.5">
           {ADMIN_NAV.map((item) => (
-            <NavLink key={item.href} item={item} active={pathname?.startsWith(item.href)} compact />
+            <NavLink
+              key={item.href}
+              item={item}
+              active={pathname?.startsWith(item.href) || (item.href === '/admin/clientes' && pathname?.startsWith(LOYALTY_NAV.href))}
+              compact
+            />
           ))}
         </div>
       </nav>

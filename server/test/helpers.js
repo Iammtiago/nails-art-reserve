@@ -32,14 +32,16 @@ export async function stopTestApp() {
 }
 
 export async function resetData() {
-  const { Appointment, Client, InboundMessage, Insight, Notification, PurgeLog, RateLimit } = await import('../models/index.js');
+  const { Appointment, Client, InboundMessage, Insight, LoyaltyMove, Notification, PurgeLog, Raffle, RateLimit } = await import('../models/index.js');
   await Promise.all([
     Appointment.deleteMany({}),
     Client.deleteMany({}),
     InboundMessage.deleteMany({}),
     Insight.deleteMany({}),
+    LoyaltyMove.deleteMany({}),
     Notification.deleteMany({}),
     PurgeLog.deleteMany({}),
+    Raffle.deleteMany({}),
     RateLimit.deleteMany({}),
   ]);
   await mongoose.connection.collection('settings').deleteMany({});

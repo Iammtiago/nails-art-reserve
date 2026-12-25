@@ -13,6 +13,8 @@ import { Modal } from '@/components/ui/Modal';
 import { ErrorState, LoadingState } from '@/components/ui/States';
 import { CANCEL_CLASSES } from '@/components/admin/appointments/AppointmentActions';
 import { agendaDateLabel, canChangeAppointment } from '@/components/admin/appointments/appointmentUtils';
+import { cardStatus } from '@/components/admin/loyalty/loyaltyUtils';
+import { PolishCard } from '@/components/admin/loyalty/PolishCard';
 import { clientWhatsappHref } from './ClientBits';
 
 function Figure({ label, value, className = '' }) {
@@ -62,6 +64,21 @@ function NextAppointment({ appointment, busy, disabled, onSchedule, onOpen, onRe
           Cancelar
         </Button>
       </div>
+    </section>
+  );
+}
+
+/** Her polish card (beta). It is an extra: if it fails to load, the rest of her detail stays. */
+function LoyaltyStrip({ clientId, refreshKey }) {
+  const { data } = useAsync((signal) => apiGet(`/api/admin/loyalty/${clientId}`, null, { signal }), [clientId, refreshKey]);
+  if (!data) return null;
+  return (
+    <section aria-label="Fidelidad" className="mt-3 rounded-2xl bg-surface/70 p-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-3">Fidelidad · {data.demo ? 'demo' : 'beta'}</p>
+        <p className="text-sm font-semibold text-accent-ink">{cardStatus(data.card)}</p>
+      </div>
+      <PolishCard filled={data.card.filled} required={data.card.required} className="mx-auto mt-2 max-w-[15rem]" />
     </section>
   );
 }
@@ -141,6 +158,7 @@ export function ClientDetailModal({ client, refreshKey = 0, businessName, busyFo
           onReschedule={onReschedule}
           onCancel={onCancel}
         />
+        <LoyaltyStrip clientId={shown.id} refreshKey={refreshKey} />
         <section aria-labelledby="historial-clienta" className="mt-5">
           <h3 id="historial-clienta" className="mb-1 flex items-center gap-2 font-sans text-sm font-semibold text-ink">
             <History aria-hidden="true" className="h-4 w-4 text-ink-3" />

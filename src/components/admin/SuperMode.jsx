@@ -2,7 +2,7 @@
 
 // Hidden superadmin mode. Four quick taps on any section title (PageHeader) open the key
 // prompt; the server checks the key and elevates this session for 15 minutes. While it is on,
-// «Eliminar» buttons appear on clients and appointments. Nothing here is trusted by the server:
+// «Eliminar» buttons appear on clients, appointments and raffles. Nothing here is trusted by the server:
 // every deletion is checked and audited there.
 
 import { KeyRound, ShieldAlert, Trash2 } from 'lucide-react';
@@ -17,6 +17,8 @@ import { PasswordInput } from '@/components/ui/PasswordInput';
 import { useToast } from '@/components/ui/Toast';
 
 const SuperModeContext = createContext(null);
+
+const PURGE_PATHS = { client: 'clients', appointment: 'appointments', raffle: 'raffles' };
 
 const TAPS_TO_OPEN = 4;
 const TAP_GAP_MS = 700;
@@ -152,6 +154,9 @@ export function SuperModeProvider({ handleError, children }) {
       if (isClient) {
         title = `¿Eliminar a ${item.name} para siempre?`;
         message = `Se borran la clienta y todas sus citas (${pluralize(item.totalAppointments, 'reserva registrada', 'reservas registradas')}), también las próximas. No se puede deshacer.`;
+      } else if (entity === 'raffle') {
+        title = '¿Eliminar este sorteo para siempre?';
+        message = `«${item.title}» desaparece con sus participantes y ganadoras. No se puede deshacer.`;
       } else if (item.kind === 'block') {
         title = '¿Eliminar este horario ocupado?';
         message = `${formatDateLong(item.date)}, ${formatTime(item.timeSlot)}: desaparece del calendario. No se puede deshacer.`;
@@ -162,8 +167,8 @@ export function SuperModeProvider({ handleError, children }) {
       const ok = await confirm({ title, message, confirmLabel: 'Eliminar', cancelLabel: 'Volver', tone: 'danger' });
       if (!ok) return false;
       try {
-        await apiDelete(`/api/admin/super/${isClient ? 'clients' : 'appointments'}/${item.id}`);
-        toast.success(isClient ? `${item.name} y sus citas fueron eliminadas.` : 'Eliminada para siempre.');
+        await apiDelete(`/api/admin/super/${PURGE_PATHS[entity] || PURGE_PATHS.appointment}/${item.id}`);
+        toast.success(isClient ? `${item.name} y sus citas fueron eliminadas.` : entity === 'raffle' ? 'Sorteo eliminado para siempre.' : 'Eliminada para siempre.');
         return true;
       } catch (error) {
         if (error instanceof ApiError && error.status === 403) {
@@ -222,7 +227,9 @@ export function SuperDeleteButton({ entity, item, onDeleted, compact = false, cl
   const ctx = useSuperMode();
   const [busy, setBusy] = useState(false);
   if (!ctx?.active) return null;
-  const label = entity === 'client' ? `Eliminar a ${item.name}` : `Eliminar la cita de ${item.clientName}`;
+  let label = `Eliminar la cita de ${item.clientName}`;
+  if (entity === 'client') label = `Eliminar a ${item.name}`;
+  if (entity === 'raffle') label = `Eliminar el sorteo ${item.title}`;
   const run = async () => {
     setBusy(true);
     const done = await ctx.purge(entity, item);

@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-11
+- Última actualización: 2026-12-24
 - Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -215,6 +215,8 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 | Migración de una sola vez | `moves 60-minute days to 30 once…` |
 | Cuentas, límites e intentos | `manages panel accounts…`; `locks login after 5 failures…`; `limits superadmin key attempts` |
 | Superadmin y auditoría | `hidden superadmin mode: 403 without it…` |
+| La tarjeta de pinturas sigue a la asistencia y un regalo se entrega una vez | `follows «Asistió» and «Quitar asistencia» by itself`; `two claims at once give one ticket` |
+| Un sorteo se hace una vez y su lista no cambia | `draws once, freezes the list and never moves again` |
 | Editar clienta propaga a sus citas | `renames and moves her phone, and her appointments follow` |
 | Reglas puras de agenda, teléfono, búsqueda, hora | `shared/test/shared.test.js` |
 
@@ -270,6 +272,31 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-24 · Ticket dorado, premios por niveles y recomendadas (rama `c-orange/modest-galileo-h8eznh`)
+
+- Qué cambió: la tarjeta también se llena por volver pronto y por recomendar; los premios son una lista editable y se entregan con un ticket dorado que vence.
+- Por qué: orden de Tiago.
+- **Regla para otros sistemas:** el ticket vive **dentro** del movimiento que lo paga (`LoyaltyMove.ticket`). Una sola escritura cobra y crea el ticket, sin transacciones. Anular solo cambia `ticket.status`; los anulados no suman en el saldo.
+- «Vencido» no se guarda: sale de `expiresOn` y del día del negocio. Usar o anular es una actualización condicionada al estado, así dos toques no lo gastan dos veces.
+- Una recomendada pertenece a una sola amiga (`Client.referredBy`, escrito solo si está vacío).
+- **Demo y estreno:** `Settings.loyaltyStartsOn` vacío o futuro = demo (`isLoyaltyDemo`). No está en las reglas ni en ningún formulario, a propósito. Lo de la demo va marcado (`LoyaltyMove.demo`, `Client.demoReferredBy`) y el modo real nunca lo lee; no se borra nada.
+- **Para activarlo, solo cuando Tiago diga el día:** agregar a `MIGRATIONS` en `server/services/settings.service.js` `{ id: '<hoy>-loyalty-starts', update: { $set: { loyaltyStartsOn: 'AAAA-MM-DD' } } }` y desplegar. Puede ser un día futuro: cambia solo a medianoche del negocio.
+- `seq` cuenta juntos los movimientos de demo y los reales: su índice único es por clienta.
+- El ticket se dibuja en el navegador (`shared/gold-ticket-draw.js`): no depende del módulo nativo y funciona igual en Cloudflare.
+- **Trampa:** en zod, el `superRefine` de un objeto puede correr aunque un arreglo haya fallado su mínimo; hay que cuidar la lista vacía o responde 500.
+- Pruebas: `server/test/loyalty.test.js`, `shared/test/loyalty-rules.test.js`.
+
+### 2026-12-24 · Fidelidad con pinturas y sorteos (beta); listo para Cloudflare (rama `c-orange/modest-galileo-h8eznh`)
+
+- Qué cambió: sección «Fidelidad» en el panel (tarjetas y sorteos) y una segunda forma de desplegar, en Cloudflare, sin tocar la de Vercel.
+- Por qué: orden de Tiago, tomando la fidelidad de Barber OS.
+- **Regla para otros sistemas:** el saldo de la tarjeta **no se guarda**; es visitas atendidas + movimientos (`LoyaltyMove`). Así «Quitar asistencia», editar el teléfono o borrar una cita nunca lo descuadran. Cada movimiento lleva `seq` con índice único por clienta: dos entregas a la vez chocan (409).
+- **Regla para sorteos:** el azar ocurre en el servidor (`crypto.randomInt`); al sortear se guarda la lista completa. La pantalla solo anima un resultado ya decidido.
+- **Cloudflare:** la API de Express corre en un Durable Object para conservar la conexión de Mongoose. Al recrearse el objeto en el mismo proceso, la conexión vieja no se puede usar ni cerrar: `forgetConnection()` la suelta.
+- Archivos: `shared/{loyalty,raffle}.js`, `server/services/{loyalty,raffle}.service.js`, `src/components/admin/{loyalty,raffles}/`, `cloudflare/`, `wrangler.jsonc`.
+- Pruebas: `server/test/loyalty.test.js`, `server/test/cloudflare.test.js`, `shared/test/loyalty-rules.test.js`.
+- **Trampa:** al empaquetar para Workers, `qrcode` y `mongoose` entran en su versión de navegador; `qrcode` compila bien y falla con 500 **al reservar**. Se fuerza la de servidor en `alias`. Un simulacro de despliegue no lo detecta: hay que reservar de verdad en `wrangler dev`.
 
 ### 2026-12-11 · «Enviar los de mañana», últimos mensajes y 58 pruebas de casos extremos (PR #29, #30)
 

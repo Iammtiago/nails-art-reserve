@@ -8,6 +8,7 @@ import {
   LIMITS,
   SLOT_DURATION_OPTIONS,
 } from '../../shared/constants.js';
+import { DEFAULT_LOYALTY, LOYALTY_LIMITS } from '../../shared/loyalty.js';
 import {
   DEFAULT_NOTIFICATIONS,
   REMINDER_MINUTES_OPTIONS,
@@ -110,6 +111,21 @@ const settingsSchema = new Schema(
         rescheduled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
         cancelled: { type: String, default: '', maxlength: TEMPLATE_MAX_CHARS },
       },
+    },
+    // First day of the loyalty program; '' = demo. Not one of the rules on purpose: no screen can change it.
+    loyaltyStartsOn: { type: String, default: '', match: /^(|\d{4}-\d{2}-\d{2})$/ },
+    // Loyalty card (beta). Edited from Fidelidad, never from Configuración.
+    loyalty: {
+      prizes: {
+        type: [new Schema({ at: { type: Number, required: true }, reward: { type: String, required: true, maxlength: LOYALTY_LIMITS.rewardMax } }, { _id: false })],
+        default: () => DEFAULT_LOYALTY.prizes.map((p) => ({ ...p })),
+      },
+      returnBottles: { type: Number, default: DEFAULT_LOYALTY.returnBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },
+      returnDays: { type: Number, default: DEFAULT_LOYALTY.returnDays, min: LOYALTY_LIMITS.returnDaysMin, max: LOYALTY_LIMITS.returnDaysMax },
+      referralBottles: { type: Number, default: DEFAULT_LOYALTY.referralBottles, min: 0, max: LOYALTY_LIMITS.bonusMax },
+      referralEvery: { type: Number, default: DEFAULT_LOYALTY.referralEvery, min: 0, max: LOYALTY_LIMITS.referralEveryMax },
+      referralReward: { type: String, default: DEFAULT_LOYALTY.referralReward, maxlength: LOYALTY_LIMITS.rewardMax },
+      ticketMonths: { type: Number, default: DEFAULT_LOYALTY.ticketMonths, min: 1, max: LOYALTY_LIMITS.ticketMonthsMax },
     },
     // Hash of the webhook URL last registered in Evolution: the job registers it again only when it
     // changes. A hash, because the URL carries the webhook token.

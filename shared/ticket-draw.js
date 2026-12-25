@@ -28,12 +28,12 @@ export function withAlpha(color, alpha) {
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }
 
-function setFont(ctx, weight, size, family) {
+export function setFont(ctx, weight, size, family) {
   ctx.font = `${weight} ${size}px ${family}`;
 }
 
 /** Shrinks the font down to `minSize`; past that, ellipsizes. Leaves ctx.font set. */
-function fitText(ctx, text, { maxWidth, size, minSize, weight, family }) {
+export function fitText(ctx, text, { maxWidth, size, minSize, weight, family }) {
   let current = size;
   setFont(ctx, weight, current, family);
   while (ctx.measureText(text).width > maxWidth && current > minSize) {
@@ -47,12 +47,12 @@ function fitText(ctx, text, { maxWidth, size, minSize, weight, family }) {
 }
 
 /** Text with manual letter spacing (ctx.letterSpacing is not available everywhere). */
-function spacedWidth(ctx, text, spacing) {
+export function spacedWidth(ctx, text, spacing) {
   const chars = [...text];
   return chars.reduce((sum, ch) => sum + ctx.measureText(ch).width, 0) + spacing * Math.max(chars.length - 1, 0);
 }
 
-function drawSpacedCentered(ctx, text, centerX, y, spacing) {
+export function drawSpacedCentered(ctx, text, centerX, y, spacing) {
   const chars = [...text];
   let x = centerX - spacedWidth(ctx, text, spacing) / 2;
   const align = ctx.textAlign;
@@ -64,7 +64,7 @@ function drawSpacedCentered(ctx, text, centerX, y, spacing) {
   ctx.textAlign = align;
 }
 
-function roundedRect(ctx, x, y, w, h, r) {
+export function roundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -75,7 +75,7 @@ function roundedRect(ctx, x, y, w, h, r) {
 }
 
 /** Rounded card with two semicircular notches cut into the sides at `notchY`. */
-function ticketPath(ctx, x, y, w, h, r, notchY, notchR) {
+export function ticketPath(ctx, x, y, w, h, r, notchY, notchR) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.lineTo(x + w - r, y);
@@ -93,7 +93,7 @@ function ticketPath(ctx, x, y, w, h, r, notchY, notchR) {
   ctx.closePath();
 }
 
-function drawLogo(ctx, img, cx, cy, radius, theme) {
+export function drawLogo(ctx, img, cx, cy, radius, theme) {
   ctx.save();
   ctx.beginPath();
   ctx.arc(cx, cy, radius + 10, 0, Math.PI * 2);
@@ -112,7 +112,7 @@ function drawLogo(ctx, img, cx, cy, radius, theme) {
 }
 
 /** Paints a QR (2-module quiet zone) into the square. Returns false if it could not be built. */
-function drawQrModules(ctx, text, x, y, size, ink) {
+export function drawQrModules(ctx, text, x, y, size, ink) {
   if (!text) return false;
   try {
     const { modules } = QRCode.create(text, { errorCorrectionLevel: 'M' });

@@ -77,6 +77,7 @@ npm run dev
 | `npm run build` / `npm start` | Compilación y servidor de producción |
 | `npm run api` | Solo la API Express en `http://localhost:4000/api` |
 | `npm test` | Todas las pruebas (lógica compartida + API con MongoDB en memoria) |
+| `npm run cf:check` | Compila para Cloudflare y simula el despliegue, sin publicar. Los demás `cf:*` están en [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md) |
 | `npm run db:indexes` | Crea y lista los índices de la base indicada en `MONGODB_URI` |
 | `npm run seed:demo` | **BORRA** citas y clientas y crea datos ficticios. Solo con `ALLOW_DEMO_SEED=true`, nunca en producción. Detén `npm run dev` antes si usas la base local |
 
@@ -101,6 +102,12 @@ npm run dev
 - La clienta cancela con su teléfono (debe coincidir con el de la cita) hasta la hora de inicio.
 - «Hoy» lo decide el servidor en `America/Caracas`, nunca el navegador.
 - **Panel (2026-11-27):** Citas abre en «Todas» (orden: Todas · Hoy · Atendidas · Canceladas · Próximas), empezando por hoy y lo que viene, y busca sin importar tildes. Cualquier cita pendiente, sea del día que sea, se puede reagendar o cancelar desde su detalle, desde el día del Calendario o desde la ficha de la clienta. «Asistió» solo aparece desde el día de la cita. Una visita real (atendida hoy o antes) no se mueve ni se cancela: si se marcó por error, «Quitar asistencia» la devuelve a pendiente. Las de días futuros marcadas por error sí se pueden reagendar o cancelar directamente. En Clientes, tocar una clienta abre su historial, su próxima cita y «Agendar cita» con sus datos puestos.
+- **Fidelidad (beta, solo panel):** cada clienta tiene una tarjeta de 10 pinturas. Se llena con: una por visita marcada «Asistió», otra más si volvió en 30 días o menos, y una por cada clienta que recomendó y ya vino. La cuenta sale en vivo: «Quitar asistencia» también quita la pintura.
+- **Modo demo (así está ahora):** el programa no ha empezado. La demo cuenta visitas viejas solo para probar; sus tickets salen con la banda «DEMO · SIN VALIDEZ» y no se mandan por WhatsApp. El día del estreno todas arrancan en cero y nada de la demo cuenta. Ninguna pantalla lo activa: se enciende con una fecha en una migración (ver `docs/MEMORIA_DEV.md`, §13). Los sorteos no dependen de esto.
+- **Premios:** 5 pinturas dan 50 % de descuento y 10 dan manicura o pedicura gratis; cada premio gasta sus pinturas. Aparte, cada 4 recomendadas dan una manicura gratis que no gasta pinturas. Todo se cambia en Fidelidad → Reglas, y se puede ajustar a mano con un motivo.
+- **Ticket dorado:** al entregar un premio se crea una imagen con nombre, código, QR, fecha de inicio y último día (1 mes por defecto). Se comparte a mano; sirve una sola vez y dentro de sus fechas. Anular uno sin usar devuelve lo que costó. Se ven en Fidelidad → Tickets y el escáner los reconoce.
+- En el móvil, Fidelidad se abre desde Clientes → «Fidelidad y sorteos».
+- **Sorteos (beta, solo panel):** participan solas las clientas atendidas entre dos fechas, con una oportunidad por visita o una por clienta, y se pueden agregar o quitar a mano. El servidor elige al azar una sola vez y guarda la lista. Si una ganadora no responde se elige otra de la misma lista. No se envía nada solo: «Avisarle» abre WhatsApp con el texto listo.
 - Código de reserva: 6 caracteres sin `0 O 1 I L`, generado con `crypto`. El QR abre `/admin/escanear?codigo=XXXXXX`.
 
 ## Cuentas del panel (sin credenciales en el chat ni en el código)
@@ -206,6 +213,10 @@ curl https://nails-art-sc.vercel.app/api/health
 ```
 
 Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa desde el móvil.
+
+## Cloudflare (preparado, sin publicar)
+
+La app también está lista para `https://nailsart.arcus-systems.dev`, con la misma base. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
 
 ## Límites conocidos
 

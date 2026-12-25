@@ -9,6 +9,7 @@ import { Settings } from '../models/index.js';
  * One-time data fixes, applied once per settings document (idempotent: the id is stored).
  * 2026-11-19: Tiago asked for start times every 30 minutes, so days that started every
  * 60+ minutes move to 30. The admin can still pick another step afterwards.
+ * Loyalty goes live with an entry here that sets `loyaltyStartsOn`, only when Tiago gives the day.
  */
 const MIGRATIONS = [
   {
@@ -93,6 +94,7 @@ export function toAdminSettings(settings) {
     booking: settings.booking,
     blockedDates: [...(settings.blockedDates || [])].sort((a, b) => (a.date < b.date ? -1 : 1)),
     notifications: notificationPrefs(settings),
+    loyaltyStartsOn: settings.loyaltyStartsOn || '',
     updatedAt: settings.updatedAt,
     now,
   };

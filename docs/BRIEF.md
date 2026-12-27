@@ -18,7 +18,7 @@ Datos reales tomados del Instagram público (confirmar):
 | Instagram | `https://www.instagram.com/nailsart.sc` |
 | Horario | Lunes a sábado 8:30–12:30 y 14:00–19:00 · domingo cerrado |
 | Zona horaria | `America/Caracas` (UTC−4) |
-| URL pública | `https://nails-art-sc.vercel.app` |
+| URL pública | `https://nails-art.arcus-systems.dev` (Cloudflare, desde el 2026-12-27). La de Vercel, `https://nails-art-sc.vercel.app`, sigue encendida por los QR ya entregados |
 
 ## 2. Tipo, superficies y módulos
 

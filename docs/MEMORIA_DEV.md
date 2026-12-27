@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-11
+- Última actualización: 2026-12-27
 - Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -270,6 +270,16 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-27 · Traslado a Cloudflare: nails-art.arcus-systems.dev
+
+- Qué cambió: la web y la API corren en el Worker `nails-art`, con la base `nails_art` del cluster `arcus-db` (Vercel usa la vieja, en `nails-art-db`, hasta el cambio final). Guía: `docs/DESPLIEGUE-CLOUDFLARE.md`.
+- La API de Express corre en un Durable Object para conservar la conexión de Mongoose. Al recrearse el objeto en el mismo proceso, la conexión vieja no se puede usar ni cerrar: `forgetConnection()` la suelta.
+- **Trampa:** al empaquetar para Workers, `qrcode` y `mongoose` entran en su versión de navegador; `qrcode` compila bien y falla con 500 **al reservar**. Se fuerza la de servidor en `alias`. Un simulacro de despliegue no lo detecta: hay que reservar de verdad en `wrangler dev`.
+- **Trampa:** las cabeceras de `next.config.mjs` no llegan a los archivos estáticos en Workers; su caché va en `public/_headers`.
+- **Trampa:** `Authentication error [code: 10000]` al final de una subida larga puede ser la sesión de Wrangler vencida a mitad. `npx wrangler whoami` la renueva; luego se repite.
+- **Trampa:** `fassert()` de `mongod` en las pruebas puede ser el disco lleno, no el código. Mirar el espacio libre antes de depurar.
+- Archivos: `cloudflare/`, `wrangler.jsonc`, `open-next.config.ts`, `scripts/cf-build.mjs`, `public/_headers`. Pruebas: `server/test/cloudflare.test.js`.
 
 ### 2026-12-11 · «Enviar los de mañana», últimos mensajes y 58 pruebas de casos extremos (PR #29, #30)
 

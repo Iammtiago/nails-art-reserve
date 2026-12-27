@@ -77,6 +77,7 @@ npm run dev
 | `npm run build` / `npm start` | Compilación y servidor de producción |
 | `npm run api` | Solo la API Express en `http://localhost:4000/api` |
 | `npm test` | Todas las pruebas (lógica compartida + API con MongoDB en memoria) |
+| `npm run cf:check` | Compila para Cloudflare y simula el despliegue, sin publicar. Los demás `cf:*` están en [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md) |
 | `npm run db:indexes` | Crea y lista los índices de la base indicada en `MONGODB_URI` |
 | `npm run seed:demo` | **BORRA** citas y clientas y crea datos ficticios. Solo con `ALLOW_DEMO_SEED=true`, nunca en producción. Detén `npm run dev` antes si usas la base local |
 
@@ -206,6 +207,10 @@ curl https://nails-art-sc.vercel.app/api/health
 ```
 
 Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa desde el móvil.
+
+## Cloudflare
+
+La app también corre en `https://nails-art.arcus-systems.dev`, con su base en el cluster de Arcus. Se publica con `npm run cf:deploy`; un push a `main` solo despliega en Vercel. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
 
 ## Límites conocidos
 

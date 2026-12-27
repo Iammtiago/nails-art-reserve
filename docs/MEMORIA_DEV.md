@@ -273,7 +273,7 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ### 2026-12-27 · Traslado a Cloudflare: nails-art.arcus-systems.dev
 
-- Qué cambió: la web y la API corren en el Worker `nails-art`, con la misma base de Atlas. Vercel sigue encendido. Guía: `docs/DESPLIEGUE-CLOUDFLARE.md`.
+- Qué cambió: la web y la API corren en el Worker `nails-art`, con la base `nails_art` del cluster `arcus-db` (Vercel usa la vieja, en `nails-art-db`, hasta el cambio final). Guía: `docs/DESPLIEGUE-CLOUDFLARE.md`.
 - La API de Express corre en un Durable Object para conservar la conexión de Mongoose. Al recrearse el objeto en el mismo proceso, la conexión vieja no se puede usar ni cerrar: `forgetConnection()` la suelta.
 - **Trampa:** al empaquetar para Workers, `qrcode` y `mongoose` entran en su versión de navegador; `qrcode` compila bien y falla con 500 **al reservar**. Se fuerza la de servidor en `alias`. Un simulacro de despliegue no lo detecta: hay que reservar de verdad en `wrangler dev`.
 - **Trampa:** las cabeceras de `next.config.mjs` no llegan a los archivos estáticos en Workers; su caché va en `public/_headers`.

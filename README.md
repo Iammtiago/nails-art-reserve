@@ -210,7 +210,7 @@ Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa
 
 ## Cloudflare
 
-La app también corre en `https://nails-art.arcus-systems.dev`, con la misma base de MongoDB Atlas que Vercel. Se publica con `npm run cf:deploy`; un push a `main` solo despliega en Vercel. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
+La app también corre en `https://nails-art.arcus-systems.dev`, con su base en el cluster de Arcus. Se publica con `npm run cf:deploy`; un push a `main` solo despliega en Vercel. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
 
 ## Límites conocidos
 

@@ -1,6 +1,6 @@
 # Nails Art · Despliegue en Cloudflare
 
-**Estado (2026-12-27): publicado en `https://nails-art.arcus-systems.dev`.** Faltan los secretos (paso 2 de «Primera publicación») y pasar WhatsApp. Vercel (`https://nails-art-sc.vercel.app`) sigue encendido con la misma base.
+**Estado (2026-12-27): Worker publicado en `https://nails-art.arcus-systems.dev`, todavía sin base conectada.** Vercel (`https://nails-art-sc.vercel.app`) sigue atendiendo con la base vieja.
 
 | Pieza | Nombre |
 |---|---|
@@ -8,7 +8,7 @@
 | Dirección | `https://nails-art.arcus-systems.dev` (elegida por Tiago) |
 | Web | Next.js compilado con OpenNext |
 | API | La misma app de Express, dentro de un Durable Object (`NailsApi`) |
-| Base | La misma de MongoDB Atlas que usa Vercel: no se migra nada |
+| Base | `nails_art` en el cluster `arcus-db` de Arcus (MongoDB Atlas). La de Vercel, en el cluster `nails-art-db`, se copia ahí |
 | Tareas programadas | Cron Triggers del Worker (reemplazan a cron-job.org) |
 
 Para cambiar el subdominio se tocan dos líneas de `wrangler.jsonc`, siempre juntas: `routes[0].pattern` y `vars.APP_URL`. Una prueba avisa si no coinciden.
@@ -36,11 +36,11 @@ nails-art.arcus-systems.dev ─ cloudflare/worker.js
 ## Primera publicación
 
 1. `npm run cf:check` compila y simula; `npm run cf:deploy` publica el Worker, el Durable Object, el subdominio y los cron. Hecho el 2026-12-27.
-2. Secretos, siempre con `npx wrangler secret put NOMBRE --name nails-art`. En la PC de Tiago, `node C:\claude\cf\env-cloudflare\nails-art-secretos.mjs` pasa `MONGODB_URI` desde Vercel y crea `CRON_SECRET` sin mostrar los valores. Las que Vercel marca como «Sensitive» no se pueden leer allí: salen de su origen.
+2. Base y secretos, desde la PC de Tiago: `node C:\claude\cf\env-cloudflare\nails-art-secretos.mjs base` copia la base de Vercel a `nails_art`, cuenta los documentos y sube `MONGODB_URI` y `CRON_SECRET`. Se puede repetir hasta que haya cambios en el sitio nuevo; desde ahí se detiene. Los demás: `npx wrangler secret put NOMBRE --name nails-art`.
 
 | Secreto | Hace falta | Nota |
 |---|---|---|
-| `MONGODB_URI` | Sí | La misma de Vercel, para ver las mismas citas |
+| `MONGODB_URI` | Sí | La de `arcus-db/nails_art`, con el usuario `nails_art_api` (solo esa base) |
 | `CRON_SECRET` | Para WhatsApp | 16 caracteres o más. Solo lo usa el propio Worker: puede ser distinto del de Vercel |
 | `GEMINI_API_KEY` | Para el análisis con IA | Google AI Studio |
 | `ADMIN_SESSION_SECRET` | Solo si existe en Vercel | Sin ella se usa la guardada en la base |
@@ -48,7 +48,7 @@ nails-art.arcus-systems.dev ─ cloudflare/worker.js
 
 3. Comprueba `https://nails-art.arcus-systems.dev/api/health` (`{"ok":true}`), abre la portada, entra al panel y haz una reserva de prueba desde el móvil. Cancélala después: es la base real.
 
-Hasta aquí Vercel y Cloudflare conviven sin problema, con los mismos datos.
+**Son dos bases:** lo que se reserve en Vercel después de copiar no llega al sitio nuevo, y podrían chocar dos citas. Repite la copia justo antes del cambio y, en ese momento, redirige Vercel al dominio nuevo.
 
 ## Pasar WhatsApp a Cloudflare
 
@@ -56,15 +56,7 @@ Evolution solo guarda **una** dirección de respuesta y cada sitio registra la s
 
 1. Apaga los trabajos de cron-job.org.
 2. Quita `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` en Vercel y vuelve a desplegar allí.
-3. Ponlas en Cloudflare:
-
-```bash
-npx wrangler secret put EVOLUTION_API_URL
-```
-
-```bash
-npx wrangler secret put EVOLUTION_API_KEY
-```
+3. `node C:\claude\cf\env-cloudflare\nails-art-secretos.mjs whatsapp`: prueba la clave contra Render y la sube a Cloudflare.
 
 4. En el panel nuevo → WhatsApp, manda un mensaje de prueba. En los logs del Worker debe salir `[cron] /api/cron/whatsapp 200`.
 
@@ -82,7 +74,7 @@ Mientras falten esos secretos, los cron se ejecutan y no hacen nada.
 ## Volver atrás
 
 - Versión anterior: `npx wrangler rollback`.
-- Volver a Vercel: sigue publicado y con la misma base. Quita los secretos `EVOLUTION_*` del Worker, ponlos en Vercel y enciende cron-job.org.
+- Volver a Vercel: sigue publicado, con la base vieja: las citas hechas en el sitio nuevo no están allí. Quita los secretos `EVOLUTION_*` del Worker, ponlos en Vercel y enciende cron-job.org.
 
 ## Probar en local
 

@@ -216,7 +216,6 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 | Cuentas, límites e intentos | `manages panel accounts…`; `locks login after 5 failures…`; `limits superadmin key attempts` |
 | Superadmin y auditoría | `hidden superadmin mode: 403 without it…` |
 | La tarjeta de pinturas sigue a la asistencia y un regalo se entrega una vez | `follows «Asistió» and «Quitar asistencia» by itself`; `two claims at once give one gift` |
-| Un sorteo se hace una vez y su lista no cambia | `draws once, freezes the list and never moves again` |
 | Editar clienta propaga a sus citas | `renames and moves her phone, and her appointments follow` |
 | Reglas puras de agenda, teléfono, búsqueda, hora | `shared/test/shared.test.js` |
 
@@ -273,16 +272,15 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ## 13. Registro de cambios lógicos
 
-### 2026-12-24 · Fidelidad con pinturas y sorteos (beta); listo para Cloudflare (rama `c-orange/modest-galileo-h8eznh`)
+### 2026-12-27 · Traslado a Cloudflare: nails-art.arcus-systems.dev
 
-- Qué cambió: sección «Fidelidad» en el panel (tarjetas y sorteos) y una segunda forma de desplegar, en Cloudflare, sin tocar la de Vercel.
-- Por qué: orden de Tiago, tomando la fidelidad de Barber OS.
-- **Regla para otros sistemas:** el saldo de la tarjeta **no se guarda**; es visitas atendidas + movimientos (`LoyaltyMove`). Así «Quitar asistencia», editar el teléfono o borrar una cita nunca lo descuadran. Cada movimiento lleva `seq` con índice único por clienta: dos entregas a la vez chocan (409).
-- **Regla para sorteos:** el azar ocurre en el servidor (`crypto.randomInt`); al sortear se guarda la lista completa. La pantalla solo anima un resultado ya decidido.
-- **Cloudflare:** la API de Express corre en un Durable Object para conservar la conexión de Mongoose. Al recrearse el objeto en el mismo proceso, la conexión vieja no se puede usar ni cerrar: `forgetConnection()` la suelta.
-- Archivos: `shared/{loyalty,raffle}.js`, `server/services/{loyalty,raffle}.service.js`, `src/components/admin/{loyalty,raffles}/`, `cloudflare/`, `wrangler.jsonc`.
-- Pruebas: `server/test/loyalty.test.js`, `server/test/cloudflare.test.js`, `shared/test/loyalty-rules.test.js`.
+- Qué cambió: la web y la API corren en el Worker `nails-art`, con la misma base de Atlas. Vercel sigue encendido. Guía: `docs/DESPLIEGUE-CLOUDFLARE.md`.
+- La API de Express corre en un Durable Object para conservar la conexión de Mongoose. Al recrearse el objeto en el mismo proceso, la conexión vieja no se puede usar ni cerrar: `forgetConnection()` la suelta.
 - **Trampa:** al empaquetar para Workers, `qrcode` y `mongoose` entran en su versión de navegador; `qrcode` compila bien y falla con 500 **al reservar**. Se fuerza la de servidor en `alias`. Un simulacro de despliegue no lo detecta: hay que reservar de verdad en `wrangler dev`.
+- **Trampa:** las cabeceras de `next.config.mjs` no llegan a los archivos estáticos en Workers; su caché va en `public/_headers`.
+- **Trampa:** `Authentication error [code: 10000]` al final de una subida larga puede ser la sesión de Wrangler vencida a mitad. `npx wrangler whoami` la renueva; luego se repite.
+- **Trampa:** `fassert()` de `mongod` en las pruebas puede ser el disco lleno, no el código. Mirar el espacio libre antes de depurar.
+- Archivos: `cloudflare/`, `wrangler.jsonc`, `open-next.config.ts`, `scripts/cf-build.mjs`, `public/_headers`. Pruebas: `server/test/cloudflare.test.js`.
 
 ### 2026-12-11 · «Enviar los de mañana», últimos mensajes y 58 pruebas de casos extremos (PR #29, #30)
 

@@ -8,7 +8,7 @@
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "nailsart.arcus-systems.dev", "custom_domain": true }],
+  "routes": [{ "pattern": "nails-art.arcus-systems.dev", "custom_domain": true }],
   "alias": {
     // These two packages also ship a browser build, which cannot open connections or draw the QR here.
     "mongoose": "./node_modules/mongoose/index.js",
@@ -26,6 +26,6 @@
   // GEMINI_API_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE. Never written here.
   "vars": {
     "NODE_ENV": "production",
-    "APP_URL": "https://nailsart.arcus-systems.dev"
+    "APP_URL": "https://nails-art.arcus-systems.dev"
   }
 }

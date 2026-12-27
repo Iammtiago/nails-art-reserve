@@ -1,11 +1,11 @@
 # Nails Art · Despliegue en Cloudflare
 
-**Estado (2026-12-24): preparado, sin publicar.** Se compiló, pasó `wrangler deploy --dry-run` y se probó en local con `wrangler dev`. No se ha creado nada en la cuenta de Cloudflare. La app sigue en Vercel (`https://nails-art-sc.vercel.app`).
+**Estado (2026-12-27): publicado en `https://nails-art.arcus-systems.dev`.** Faltan los secretos (paso 2 de «Primera publicación») y pasar WhatsApp. Vercel (`https://nails-art-sc.vercel.app`) sigue encendido con la misma base.
 
 | Pieza | Nombre |
 |---|---|
 | Worker | `nails-art` (cuenta de Arcus) |
-| Dirección | `https://nailsart.arcus-systems.dev` — `SUPUESTO`: sigue el estilo de los otros sitios de Arcus |
+| Dirección | `https://nails-art.arcus-systems.dev` (elegida por Tiago) |
 | Web | Next.js compilado con OpenNext |
 | API | La misma app de Express, dentro de un Durable Object (`NailsApi`) |
 | Base | La misma de MongoDB Atlas que usa Vercel: no se migra nada |
@@ -16,7 +16,7 @@ Para cambiar el subdominio se tocan dos líneas de `wrangler.jsonc`, siempre jun
 ## Cómo está armado
 
 ```
-nailsart.arcus-systems.dev ─ cloudflare/worker.js
+nails-art.arcus-systems.dev ─ cloudflare/worker.js
    ├─ /api/*   → Durable Object NailsApi → Express (server/app.js) → MongoDB Atlas
    ├─ el resto → OpenNext (.open-next/worker.js) ─ pide los ajustes a NailsApi
    └─ cron     → /api/cron/* con CRON_SECRET
@@ -29,45 +29,24 @@ nailsart.arcus-systems.dev ─ cloudflare/worker.js
 ## Antes de publicar
 
 1. **Atlas → Network Access** debe permitir `0.0.0.0/0`: Cloudflare no tiene IP fija. Si ya funciona con Vercel, lo normal es que esté así.
-2. Que `nailsart` esté libre en el DNS de `arcus-systems.dev`. `PENDIENTE`: no se pudo comprobar. Si Wrangler avisa de que ya existe un registro con ese nombre y pregunta si lo reemplaza, responde que no y elige otro subdominio.
+2. El subdominio estaba libre y ya quedó unido al Worker.
 3. `npm ci` y `npx wrangler whoami`. Si no es la cuenta de Arcus, `npx wrangler login`.
 4. `next dev` detenido: usa la misma carpeta `.next`. Si OpenNext da problemas en Windows, corre estos comandos en WSL.
 
 ## Primera publicación
 
-1. Crea `.data/cloudflare-secrets.json` (`.data/` está fuera de git). Los valores salen de Vercel → Settings → Environment Variables:
-
-```json
-{
-  "MONGODB_URI": "",
-  "CRON_SECRET": "",
-  "GEMINI_API_KEY": ""
-}
-```
+1. `npm run cf:check` compila y simula; `npm run cf:deploy` publica el Worker, el Durable Object, el subdominio y los cron. Hecho el 2026-12-27.
+2. Secretos, siempre con `npx wrangler secret put NOMBRE --name nails-art`. En la PC de Tiago, `node C:\claude\cf\env-cloudflare\nails-art-secretos.mjs` pasa `MONGODB_URI` desde Vercel y crea `CRON_SECRET` sin mostrar los valores. Las que Vercel marca como «Sensitive» no se pueden leer allí: salen de su origen.
 
 | Secreto | Hace falta | Nota |
 |---|---|---|
 | `MONGODB_URI` | Sí | La misma de Vercel, para ver las mismas citas |
-| `CRON_SECRET` | Para WhatsApp | 16 caracteres o más |
-| `GEMINI_API_KEY` | Para el análisis con IA | Si no la usas, quita la línea |
+| `CRON_SECRET` | Para WhatsApp | 16 caracteres o más. Solo lo usa el propio Worker: puede ser distinto del de Vercel |
+| `GEMINI_API_KEY` | Para el análisis con IA | Google AI Studio |
 | `ADMIN_SESSION_SECRET` | Solo si existe en Vercel | Sin ella se usa la guardada en la base |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | **Todavía no** | Se ponen al pasar WhatsApp, más abajo |
 
-2. Compila y revisa sin publicar:
-
-```bash
-npm run cf:check
-```
-
-3. Publica:
-
-```bash
-npx wrangler deploy --secrets-file .data/cloudflare-secrets.json
-```
-
-Crea el Worker, el Durable Object, el subdominio con su certificado y los cron. Para las siguientes versiones basta `npm run cf:deploy`; los secretos se conservan.
-
-4. Comprueba `https://nailsart.arcus-systems.dev/api/health` (`{"ok":true}`), abre la portada, entra al panel y haz una reserva de prueba desde el móvil. Cancélala después: es la base real.
+3. Comprueba `https://nails-art.arcus-systems.dev/api/health` (`{"ok":true}`), abre la portada, entra al panel y haz una reserva de prueba desde el móvil. Cancélala después: es la base real.
 
 Hasta aquí Vercel y Cloudflare conviven sin problema, con los mismos datos.
 

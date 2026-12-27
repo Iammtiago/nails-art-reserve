@@ -18,7 +18,7 @@ Datos reales tomados del Instagram público (confirmar):
 | Instagram | `https://www.instagram.com/nailsart.sc` |
 | Horario | Lunes a sábado 8:30–12:30 y 14:00–19:00 · domingo cerrado |
 | Zona horaria | `America/Caracas` (UTC−4) |
-| URL pública | `https://nails-art-sc.vercel.app` |
+| URL pública | `https://nails-art.arcus-systems.dev` (Cloudflare, desde el 2026-12-27). La de Vercel, `https://nails-art-sc.vercel.app`, sigue encendida por los QR ya entregados |
 
 ## 2. Tipo, superficies y módulos
 
@@ -135,13 +135,8 @@ Los cinco se editan en Configuración; el panel avisa si una combinación no pas
 - Cada cuenta puede ponerle una contraseña nueva a otra (así se recupera un olvido) sin pedir la anterior; para la propia se pide la actual.
 - Los índices se crean en la primera conexión de cada instancia (idempotente): el índice único de horarios es lo que impide la doble reserva y no puede faltar.
 
-- **Fidelidad y sorteos (beta, 2026-12-24), solo en el panel.** De Tiago: 10 visitas, pinturas que se llenan y una sección para crear sorteos. Supuestos: cada «Asistió» es una pintura; cuentan también las visitas anteriores (se puede poner una fecha de inicio); por defecto, una oportunidad por visita en los sorteos; no se avisa nada a la clienta. No se encontró el plan escrito de los sorteos: esta versión es una propuesta.
-- Cloudflare: Worker `nails-art` en `nailsart.arcus-systems.dev`, con la misma base de Atlas.
-
 **PENDIENTE**
 
-- Cuál es el regalo al llenar la tarjeta (se escribe en Fidelidad → Reglas).
-- Publicar en Cloudflare y pasar WhatsApp: cuando Tiago lo ordene (`docs/DESPLIEGUE-CLOUDFLARE.md`).
 - Confirmar WhatsApp, horario y dirección reales con el salón.
 - Precios de los servicios (si se quieren mostrar).
 - Logo en alta resolución o vectorial (hoy se usa el JPG recibido).

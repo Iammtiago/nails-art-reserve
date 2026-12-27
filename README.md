@@ -102,8 +102,6 @@ npm run dev
 - La clienta cancela con su teléfono (debe coincidir con el de la cita) hasta la hora de inicio.
 - «Hoy» lo decide el servidor en `America/Caracas`, nunca el navegador.
 - **Panel (2026-11-27):** Citas abre en «Todas» (orden: Todas · Hoy · Atendidas · Canceladas · Próximas), empezando por hoy y lo que viene, y busca sin importar tildes. Cualquier cita pendiente, sea del día que sea, se puede reagendar o cancelar desde su detalle, desde el día del Calendario o desde la ficha de la clienta. «Asistió» solo aparece desde el día de la cita. Una visita real (atendida hoy o antes) no se mueve ni se cancela: si se marcó por error, «Quitar asistencia» la devuelve a pendiente. Las de días futuros marcadas por error sí se pueden reagendar o cancelar directamente. En Clientes, tocar una clienta abre su historial, su próxima cita y «Agendar cita» con sus datos puestos.
-- **Fidelidad (beta, solo panel):** cada visita marcada «Asistió» llena una pintura de la tarjeta de la clienta (10 por defecto, de 3 a 20). Al llenarla se le entrega el regalo, se vacían esas pinturas y las que sobran quedan para la siguiente. La cuenta sale en vivo de las citas: «Quitar asistencia» también quita la pintura. Se puede ajustar a mano con un motivo y deshacer una entrega. En el móvil se abre desde Clientes → «Fidelidad y sorteos».
-- **Sorteos (beta, solo panel):** participan solas las clientas atendidas entre dos fechas, con una oportunidad por visita o una por clienta, y se pueden agregar o quitar a mano. El servidor elige al azar una sola vez y guarda la lista. Si una ganadora no responde se elige otra de la misma lista. No se envía nada solo: «Avisarle» abre WhatsApp con el texto listo.
 - Código de reserva: 6 caracteres sin `0 O 1 I L`, generado con `crypto`. El QR abre `/admin/escanear?codigo=XXXXXX`.
 
 ## Cuentas del panel (sin credenciales en el chat ni en el código)
@@ -210,9 +208,9 @@ curl https://nails-art-sc.vercel.app/api/health
 
 Luego crea el superadmin (sección «Superadmin») y prueba una reserva completa desde el móvil.
 
-## Cloudflare (preparado, sin publicar)
+## Cloudflare
 
-La app también está lista para `https://nailsart.arcus-systems.dev`, con la misma base. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
+La app también corre en `https://nails-art.arcus-systems.dev`, con la misma base de MongoDB Atlas que Vercel. Se publica con `npm run cf:deploy`; un push a `main` solo despliega en Vercel. Pasos, diferencias con Vercel y cómo volver atrás: [docs/DESPLIEGUE-CLOUDFLARE.md](docs/DESPLIEGUE-CLOUDFLARE.md).
 
 ## Límites conocidos
 

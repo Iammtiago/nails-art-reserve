@@ -22,6 +22,7 @@
     "db:indexes": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/sync-indexes.js",
     "admin:create": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/create-admin.js",
     "seed:demo": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/seed-demo.js",
+    "backup:restore": "node scripts/restore-backup.js",
     "cf:build": "node scripts/cf-build.mjs",
     "cf:check": "npm run cf:build && wrangler deploy --dry-run --outdir .open-next/dry-run",
     "cf:preview": "wrangler dev --port 8791",

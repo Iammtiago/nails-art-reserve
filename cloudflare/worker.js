@@ -3,7 +3,8 @@
 
 import site from '../.open-next/worker.js';
 import { apiObject } from './api-stub.js';
-import { jobFor, missingForJobs } from './jobs.js';
+import { runBackup } from './backup.js';
+import { BACKUP_CRON, jobFor, missingForJobs } from './jobs.js';
 
 export { NailsApi } from './api-object.js';
 
@@ -15,6 +16,14 @@ function forApi(request) {
   return new Request(request, { headers });
 }
 
+/** The nightly backup. If it fails, the run shows as failed in Cloudflare; the site does not notice. */
+async function saveBackup(env) {
+  const uri = String(env.MONGODB_URI || '').trim();
+  if (!uri || !env.BACKUPS) throw new Error(`[backup] not set: ${uri ? 'BACKUPS' : 'MONGODB_URI'}`);
+  const result = await runBackup({ uri, bucket: env.BACKUPS });
+  console.log(`[backup] ${JSON.stringify(result)}`);
+}
+
 export default {
   fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -24,6 +33,10 @@ export default {
 
   /** Cron Triggers (wrangler.jsonc). Without WhatsApp configured it stops before opening anything. */
   async scheduled(controller, env) {
+    if (controller.cron === BACKUP_CRON) {
+      await saveBackup(env);
+      return;
+    }
     const missing = missingForJobs(env);
     if (missing.length) {
       console.log(`[cron] skipped, not set: ${missing.join(', ')}`);

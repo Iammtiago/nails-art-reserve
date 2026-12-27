@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
-import { JOBS, jobFor, missingForJobs } from '../../cloudflare/jobs.js';
+import { BACKUP_CRON, JOBS, jobFor, missingForJobs } from '../../cloudflare/jobs.js';
 
 const text = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
 const config = JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
 
 describe('cloudflare', () => {
   it('every cron trigger has its job, and every job its trigger', () => {
-    assert.deepEqual([...config.triggers.crons].sort(), Object.keys(JOBS).sort());
+    assert.deepEqual([...config.triggers.crons].sort(), [...Object.keys(JOBS), BACKUP_CRON].sort());
     assert.equal(jobFor('0 0 * * *'), null);
   });
 

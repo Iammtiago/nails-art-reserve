@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-24
+- Última actualización: 2026-12-27
 - Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -215,7 +215,6 @@ Sin `EVOLUTION_API_URL` y `EVOLUTION_API_KEY` la app no envía nada y todo sigue
 | Migración de una sola vez | `moves 60-minute days to 30 once…` |
 | Cuentas, límites e intentos | `manages panel accounts…`; `locks login after 5 failures…`; `limits superadmin key attempts` |
 | Superadmin y auditoría | `hidden superadmin mode: 403 without it…` |
-| La tarjeta de pinturas sigue a la asistencia y un regalo se entrega una vez | `follows «Asistió» and «Quitar asistencia» by itself`; `two claims at once give one gift` |
 | Editar clienta propaga a sus citas | `renames and moves her phone, and her appointments follow` |
 | Reglas puras de agenda, teléfono, búsqueda, hora | `shared/test/shared.test.js` |
 

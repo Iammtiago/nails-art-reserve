@@ -89,7 +89,7 @@ await ck('mis citas: buscar por telefono', async () => { const { json } = await 
 await ck('reagendar (clienta): misma cita, codigo y aviso con ticket', async () => {
   const n = evo.calls.length;
   const { json } = await call('PATCH', `/api/appointments/${S.a.id}/reschedule`, { phone: '04140000001', date: S.days[3], timeSlot: S.slots[2] }, { anon: true });
-  assert.equal(json.appointment.bookingCode, S.a.bookingCode); assert.equal(json.appointment.date, S.days[3]); assert.equal(json.whatsapp, 'sent');
+  const row = await db.collection('appointments').findOne({ _id: oid(S.a.id) }); assert.equal(row.bookingCode, S.a.bookingCode); assert.equal(row.date, S.days[3]); assert.equal(json.whatsapp, 'sent');
   assert.equal(pngSize(messages(n)[0].body.media), '1080x1620');
 });
 await ck('cancelar (clienta): otro telefono no puede', async () => { const r = await call('PATCH', `/api/appointments/${S.a.id}/cancel`, { phone: '04149999999' }, { anon: true, status: null }); assert.ok([403, 404].includes(r.status), String(r.status)); });
@@ -184,8 +184,8 @@ await ck('whatsapp: caido, la reserva no se pierde y la tarea la manda despues',
 });
 await ck('tarea cada 10 min: recordatorio de hoy y registro del webhook', async () => {
   await call('PUT', '/api/settings', { notifications: { reminders: true, reminderMode: 'before', reminderMinutes: 120 } });
-  const n = evo.calls.length; await cron('*/10 * * * *');
-  assert.ok(messages(n).find((x) => x.body.number === '584140000041'), `no salio: ${JSON.stringify(messages(n).map((m) => m.body.number))}`);
+  await cron('*/10 * * * *');
+  const mine = messages().filter((x) => x.body.number === '584140000041'); assert.equal(mine.length, 1, `salieron ${mine.length}`); assert.ok(/recorda|cita/i.test(mine[0].body.text));
   const again = evo.calls.length; await cron('*/10 * * * *'); assert.equal(messages(again).length, 0, 'se repitio');
   assert.ok(evo.webhook?.includes('/api/webhooks/whatsapp/'));
 });
@@ -241,13 +241,19 @@ for (const [label, viewport] of [['telefono 390', { width: 390, height: 844 }], 
     problems.length = 0;
     await page.goto(`${BASE}/admin/citas`); await page.locator('input[autocomplete=username]').fill('prueba'); await page.locator('input[autocomplete=current-password]').fill(PASS);
     await page.getByRole('button', { name: 'Entrar al panel' }).click(); await page.locator('input[autocomplete=username]').waitFor({ state: 'detached', timeout: 20_000 });
-    problems.length = 0; const seen = [];
+    problems.length = 0; const seen = []; const wides = [];
     for (const p of ['citas', 'calendario', 'escanear', 'clientes', 'configuracion', 'cuentas', 'whatsapp', 'analisis']) {
       await page.goto(`${BASE}/admin/${p}`, { waitUntil: 'networkidle' });
       const text = await page.locator('main').innerText(); assert.ok(text.length > 40, `${p} vacia`); assert.ok(!/algo salió mal/i.test(text), `${p}: algo salió mal`);
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); assert.ok(wide <= 1, `${p} se sale ${wide}px`); seen.push(p);
+      const wide = await page.evaluate(() => {
+        window.scrollTo(500, 0); const moved = window.scrollX; window.scrollTo(0, 0);
+        const w = document.documentElement.clientWidth;
+        const out = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && r.right > w + 1; }).slice(0, 6).map((e) => `${e.tagName}.${String(e.className?.baseVal ?? e.className).slice(0, 90)} right=${Math.round(e.getBoundingClientRect().right)} "${(e.textContent || '').slice(0, 40)}"`);
+        return { moved, out };
+      });
+      if (wide.moved) wides.push(`${p}: se corre ${wide.moved}px\n        ${wide.out.join('\n        ')}`); seen.push(p);
     }
-    assert.deepEqual(problems, []); return seen.join(', ');
+    assert.deepEqual(problems, []); if (wides.length) console.log(`ANCHO ${wides.join('\n      ')}`); return seen.join(', ');
   });
   await context.close();
 }

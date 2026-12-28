@@ -337,6 +337,7 @@ Desde el 11 dic 2026 la imagen es el **«Comprobante de cita»** completo, el mi
 
 - El dibujo está una sola vez en `shared/ticket-draw.js`. El navegador lo pinta en un `<canvas>` (`src/lib/ticket-image.js`) y el servidor en `@napi-rs/canvas` (`server/lib/ticket-image.js`), con Inter y Playfair Display guardadas en `server/assets/fonts` (licencia OFL).
 - `next.config.mjs` copia esas fuentes y `public/logo.png` a la función de la API (`outputFileTracingIncludes`) y deja `@napi-rs/canvas` como paquete externo.
+- En Cloudflare ese módulo nativo no existe: lo reemplaza `cloudflare/ticket-canvas.js`, con el mismo dibujo (28 dic 2026).
 - Si el ticket no se puede dibujar (falta el módulo nativo o una fuente), sale el QR solo, como antes. Nunca frena la confirmación.
 - El logo subido en Configuración se usa tal cual; un logo remoto (`https://…`) no se descarga y el círculo queda fuera.
 

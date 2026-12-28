@@ -1,9 +1,9 @@
 // The «Comprobante de cita» as a PNG on the server, for WhatsApp. Same drawing as «Descargar
 // ticket» (shared/ticket-draw.js) on @napi-rs/canvas, with the fonts of the site bundled in
-// server/assets/fonts and the colors of Configuración. Any failure returns null and the caller
+// server/assets/fonts and the colors of Configuración. On Cloudflare that module is
+// cloudflare/ticket-canvas.js (alias in wrangler.jsonc). Any failure returns null and the caller
 // falls back to the plain QR, so a missing native module or font never blocks a confirmation.
 
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildThemeTokens } from '../../shared/color.js';
 import { DEFAULT_SETTINGS } from '../../shared/constants.js';
@@ -38,15 +38,15 @@ async function loadCanvas() {
   return mod;
 }
 
-/** The logo from Configuración: a data URL (uploaded logo) or a file in public/ (the default). */
-async function readLogo(logoUrl) {
+/** The logo from Configuración: the bytes of a data URL (uploaded logo) or the path of a file in public/ (the default). */
+function logoSource(logoUrl) {
   const value = String(logoUrl || DEFAULT_SETTINGS.logoUrl || '');
   const data = DATA_URL.exec(value);
   if (data) return Buffer.from(data[2], 'base64');
   if (!value.startsWith('/')) return null; // remote logos are never fetched from here
   const file = path.normalize(path.join(PUBLIC_DIR, value));
   if (!file.startsWith(PUBLIC_DIR + path.sep)) return null;
-  return readFile(file);
+  return file;
 }
 
 /** Same values the browser reads from the CSS variables (src/lib/ticket-image.js readTheme). */
@@ -79,8 +79,8 @@ export async function renderTicketPng({ appointment, settings: rawSettings, qrTe
     const { createCanvas, loadImage } = await loadCanvas();
     let logo = null;
     try {
-      const bytes = await readLogo(settings?.logoUrl);
-      if (bytes) logo = await loadImage(bytes);
+      const source = logoSource(settings?.logoUrl);
+      if (source) logo = await loadImage(source);
     } catch {
       logo = null; // a broken logo leaves the circle out, like in the browser
     }

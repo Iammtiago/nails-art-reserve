@@ -1,0 +1,35 @@
+name: prueba-funciones
+on: { push: { branches: [ci/prueba-funciones] } }
+permissions: { contents: read }
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+  worker:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env: { NEXT_TELEMETRY_DISABLED: '1', WRANGLER_SEND_METRICS: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund && npm i --no-save --no-audit --no-fund playwright-core
+      - run: npm run cf:build
+      - name: every function on workerd, with invented data
+        run: |
+          export ADMIN_USERNAME=prueba ADMIN_PASSWORD=$(openssl rand -hex 12)
+          (node ci/mongo.mjs > mongo.log 2>&1 &)
+          for i in $(seq 60); do grep -q ready mongo.log && break; sleep 1; done; cat mongo.log
+          MONGODB_URI=mongodb://127.0.0.1:27099/salon node scripts/create-admin.js
+          printf 'MONGODB_URI=mongodb://127.0.0.1:27099/salon\nCRON_SECRET=solo-para-esta-prueba-000\nEVOLUTION_API_URL=http://127.0.0.1:8099\nEVOLUTION_API_KEY=clave-inventada-de-evolution\nAPP_URL=http://localhost:8791\n' > .dev.vars
+          (npx wrangler dev --port 8791 --test-scheduled > dev.log 2>&1 &)
+          for i in $(seq 60); do curl -sf -o /dev/null http://localhost:8791/api/health && break; sleep 1; done
+          timeout 420 node ci/e2e.mjs; code=$?
+          echo '--- errors in the Worker log'; grep -iE "error|exception|\[ticket\]|\[whatsapp\]|\[agenda\]" dev.log | sort | uniq -c | head -40
+          exit $code

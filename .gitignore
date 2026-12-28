@@ -35,3 +35,6 @@ Thumbs.db
 # editors
 .vscode/
 .idea/
+
+# database backups: real data, and this repository is public
+*.ndjson.gz

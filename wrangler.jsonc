@@ -20,7 +20,10 @@
   "durable_objects": { "bindings": [{ "name": "API", "class_name": "NailsApi" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NailsApi"] }],
   // WhatsApp jobs, in UTC (cloudflare/jobs.js). They do nothing until the EVOLUTION_* secrets exist.
-  "triggers": { "crons": ["*/10 * * * *", "*/5 * * * *", "0,10,20,30 10 * * *"] },
+  // The last one is the backup of every night, 23:50 in Caracas, and does not need WhatsApp.
+  "triggers": { "crons": ["*/10 * * * *", "*/5 * * * *", "0,10,20,30 10 * * *", "50,55 3 * * *"] },
+  // Private bucket with the last 14 backups (docs/RESPALDOS.md). Never give it a public address.
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "respaldos-nails-art" }],
   "observability": { "enabled": true },
   // Secrets (wrangler secret put): MONGODB_URI, CRON_SECRET, and if used ADMIN_SESSION_SECRET,
   // GEMINI_API_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE. Never written here.

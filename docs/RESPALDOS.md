@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Hora | 10:00 p. m. en Caracas, y 10:30 solo si el primero falló (`0,30 2 * * *` UTC) |
+| Hora | 11:50 p. m. en Caracas, y 11:55 solo si el primero falló (`50,55 3 * * *` UTC) |
 | Dónde | Bucket R2 privado `respaldos-nails-art`, en la cuenta de Cloudflare de Arcus |
 | Qué | Todos los documentos de todas las colecciones de `nails_art`, en `AAAA-MM-DD.ndjson.gz` |
 | Se guardan | Las últimas 14 noches |

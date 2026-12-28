@@ -65,7 +65,7 @@ Mientras falten esos secretos, los cron se ejecutan y no hacen nada.
 ## Qué cambia respecto a Vercel
 
 - **El ticket de WhatsApp sale como QR simple**, no como la imagen completa: el dibujo usa un módulo nativo que Workers no ejecuta. «Descargar ticket» en la web sigue igual, porque lo dibuja el navegador.
-- **Respaldo de la base cada noche** a las 10 p. m., en R2: [RESPALDOS.md](RESPALDOS.md).
+- **Respaldo de la base cada noche** a las 11:50 p. m., en R2: [RESPALDOS.md](RESPALDOS.md).
 - **Sin correo automático si WhatsApp se cae:** ese aviso lo mandaba cron-job.org. En Cloudflare queda como error en los logs. Si lo quieres conservar, deja en cron-job.org solo el trabajo de `/api/cron/whatsapp-health`, apuntando a la dirección nueva.
 - Los QR ya entregados apuntan a la dirección de Vercel. No apagues Vercel hasta que pasen esas citas.
 - **Costo:** Durable Objects cobra el tiempo en memoria, y la conexión a la base mantiene el objeto despierto casi siempre. Un objeto encendido todo el mes son unos 332 000 GB-s; revisa la cuota del plan de Arcus, que comparten todos sus proyectos.

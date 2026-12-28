@@ -12,7 +12,7 @@ export const KEEP_BACKUPS = 14;
 const FILE = /^\d{4}-\d{2}-\d{2}\.ndjson\.gz$/;
 const BATCH = 500;
 
-/** The night the file belongs to: 02:00 UTC is still 22:00 of the day before in Caracas (always UTC-4). */
+/** The night the file belongs to: 03:50 UTC is still 23:50 of the day before in Caracas (always UTC-4). */
 export const backupName = (now) => `${new Date(now.getTime() - 4 * 3_600_000).toISOString().slice(0, 10)}.ndjson.gz`;
 
 /**

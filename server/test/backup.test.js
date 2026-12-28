@@ -11,8 +11,8 @@ import { backupName, runBackup } from '../../cloudflare/backup.js';
 import { restoreBackup } from '../../scripts/restore-backup.js';
 
 const { MongoClient, ObjectId, Int32, Double, Long } = mongoose.mongo;
-// 22:00 of December 27 in Caracas.
-const NIGHT = new Date('2026-12-28T02:00:00Z');
+// 23:50 of December 27 in Caracas.
+const NIGHT = new Date('2026-12-28T03:50:00Z');
 const nightAfter = (days) => new Date(NIGHT.getTime() + days * 86_400_000);
 
 /** The part of an R2 bucket that the backup uses. */
@@ -62,7 +62,7 @@ describe('backup', () => {
 
   it('names the file by the night in Caracas', () => {
     assert.equal(backupName(NIGHT), '2026-12-27.ndjson.gz');
-    assert.equal(backupName(new Date('2026-12-28T02:30:00Z')), '2026-12-27.ndjson.gz');
+    assert.equal(backupName(new Date('2026-12-28T03:55:00Z')), '2026-12-27.ndjson.gz');
   });
 
   it('a restored database is identical, with the types of MongoDB', async () => {

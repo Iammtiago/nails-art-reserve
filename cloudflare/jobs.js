@@ -7,8 +7,8 @@ export const JOBS = Object.freeze({
   '0,10,20,30 10 * * *': '/api/cron/agenda',
 });
 
-/** The backup (cloudflare/backup.js): 22:00 in Caracas, and 22:30 in case the first run failed. */
-export const BACKUP_CRON = '0,30 2 * * *';
+/** The backup (cloudflare/backup.js): 23:50 in Caracas, and 23:55 in case the first run failed. */
+export const BACKUP_CRON = '50,55 3 * * *';
 
 export const jobFor = (cron) => JOBS[cron] || null;
 

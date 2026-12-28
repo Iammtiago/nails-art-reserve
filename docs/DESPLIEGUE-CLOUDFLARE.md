@@ -64,7 +64,7 @@ Mientras falten esos secretos, los cron se ejecutan y no hacen nada.
 
 ## Qué cambia respecto a Vercel
 
-- **El ticket de WhatsApp sale como QR simple**, no como la imagen completa: el dibujo usa un módulo nativo que Workers no ejecuta. «Descargar ticket» en la web sigue igual, porque lo dibuja el navegador.
+- **El ticket de WhatsApp es el completo, dibujado de otra forma.** Workers no ejecuta el módulo nativo `@napi-rs/canvas`; `cloudflare/ticket-canvas.js` lo reemplaza: el mismo `shared/ticket-draw.js` se escribe como SVG y WebAssembly (`@resvg/resvg-wasm`) lo pasa a PNG, con las mismas fuentes y logo. Lee logos PNG y JPG; con un logo WebP el ticket sale sin logo.
 - **Respaldo de la base cada noche** a las 11:50 p. m., en R2: [RESPALDOS.md](RESPALDOS.md).
 - **Sin correo automático si WhatsApp se cae:** ese aviso lo mandaba cron-job.org. En Cloudflare queda como error en los logs. Si lo quieres conservar, deja en cron-job.org solo el trabajo de `/api/cron/whatsapp-health`, apuntando a la dirección nueva.
 - Los QR ya entregados apuntan a la dirección de Vercel. No apagues Vercel hasta que pasen esas citas.

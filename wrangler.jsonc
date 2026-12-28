@@ -13,9 +13,12 @@
     // These two packages also ship a browser build, which cannot open connections or draw the QR here.
     "mongoose": "./node_modules/mongoose/index.js",
     "qrcode": "./node_modules/qrcode/lib/index.js",
-    "@napi-rs/canvas": "./cloudflare/null-module.js",
+    // Native module: the WhatsApp ticket is drawn with WebAssembly instead.
+    "@napi-rs/canvas": "./cloudflare/ticket-canvas.js",
     "mongodb-memory-server-core": "./cloudflare/null-module.js"
   },
+  // Fonts and default logo of that ticket, bundled as bytes.
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf", "**/logo.png"], "fallthrough": true }],
   // The API with its MongoDB connection (cloudflare/api-object.js).
   "durable_objects": { "bindings": [{ "name": "API", "class_name": "NailsApi" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NailsApi"] }],

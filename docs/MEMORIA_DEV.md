@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-27
+- Última actualización: 2026-12-28
 - Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -270,6 +270,13 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-28 · El ticket completo de WhatsApp vuelve a salir en Cloudflare (rama `fix/ticket-whatsapp-cloudflare`)
+- Qué cambió: tras el traslado, la confirmación y la reagendada salían con el QR solo, porque Workers no ejecuta `@napi-rs/canvas`. Ahora `wrangler.jsonc` lo cambia por `cloudflare/ticket-canvas.js`, que dibuja el mismo ticket con WebAssembly.
+- Regla para otros sistemas: un módulo nativo no corre en Workers y, si el código tiene un plan B silencioso, nadie se entera. Al trasladar, revisar cada `catch` que degrada (aquí, `ticketImage` → QR solo).
+- Trampa: sin sombra a propósito (el módulo nativo tampoco la mostraba y desenfocarla costaba 0,7 s). El logo WebP no se lee: el ticket sale sin logo.
+- Archivos: `cloudflare/ticket-canvas.js`, `cloudflare/svg-canvas-module.js`, `cloudflare/svg-canvas.js`, `server/lib/ticket-image.js`, `wrangler.jsonc`.
+- Pruebas: `server/test/svg-ticket.test.js` compara los dos dibujos píxel a píxel.
 
 ### 2026-12-27 · Traslado a Cloudflare: nails-art.arcus-systems.dev
 

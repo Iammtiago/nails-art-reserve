@@ -45,6 +45,7 @@ nails-art.arcus-systems.dev ─ cloudflare/worker.js
 | `GEMINI_API_KEY` | Para el análisis con IA | Google AI Studio |
 | `ADMIN_SESSION_SECRET` | Solo si existe en Vercel | Sin ella se usa la guardada en la base |
 | `EVOLUTION_API_URL`, `EVOLUTION_API_KEY`, `EVOLUTION_INSTANCE` | **Todavía no** | Se ponen al pasar WhatsApp, más abajo |
+| `ALERT_EMAIL_TO` | Para el aviso de caída | El correo que recibe el aviso. Es secreto porque este repo es público |
 
 3. Comprueba `https://nails-art.arcus-systems.dev/api/health` (`{"ok":true}`), abre la portada, entra al panel y haz una reserva de prueba desde el móvil. Cancélala después: es la base real.
 
@@ -62,11 +63,32 @@ Evolution solo guarda **una** dirección de respuesta y cada sitio registra la s
 
 Mientras falten esos secretos, los cron se ejecutan y no hacen nada.
 
+## Aviso por correo si WhatsApp se cae
+
+El chequeo de cada 5 minutos le pasa su resultado a `cloudflare/alert.js`, que decide si toca escribir:
+
+- **Se cayó:** al tercer chequeo malo seguido, unos 10 minutos. Un corte corto no avisa. Si sigue caído, un correo más cada 24 horas.
+- **Volvió:** un correo, solo si antes salió el de la caída.
+- **No se puede revisar:** si falla la API o la base, también avisa.
+- **WhatsApp apagado a propósito en el panel:** no avisa.
+- Un correo que no pudo salir se intenta otra vez en el chequeo siguiente y queda en los logs con `[alert]`.
+
+Lo que no cubre: si el Worker entero o Cloudflare se caen, no hay quien mande el correo.
+
+Se configura una vez, en la cuenta de Cloudflare de Arcus y sin costo (los envíos a direcciones verificadas de la cuenta son gratis):
+
+1. **Compute > Email Service > Email Sending > Onboard Domain**, con el subdominio `nails-art.arcus-systems.dev`. No uses `arcus-systems.dev`: Cloudflare le pondría una regla DMARC `p=reject` a todo el dominio si no tiene una.
+2. Agregar el correo que recibe el aviso como **dirección de destino** y abrir el enlace de verificación que llega ahí.
+3. `npx wrangler secret put ALERT_EMAIL_TO --name nails-art`, con ese correo.
+4. `npm run cf:deploy`. En menos de 5 minutos debe llegar «aviso de WhatsApp activado», que sale una sola vez por dirección. Si no llega, mira `[alert]` en los logs.
+
+El remitente es `avisos@nails-art.arcus-systems.dev`. Si cambia el subdominio, cambia también en `cloudflare/alert.js` y en `send_email` de `wrangler.jsonc`; una prueba avisa si no coinciden.
+
 ## Qué cambia respecto a Vercel
 
 - **El ticket de WhatsApp es el completo, dibujado de otra forma.** Workers no ejecuta el módulo nativo `@napi-rs/canvas`; `cloudflare/ticket-canvas.js` lo reemplaza: el mismo `shared/ticket-draw.js` se escribe como SVG y WebAssembly (`@resvg/resvg-wasm`) lo pasa a PNG, con las mismas fuentes y logo. Lee logos PNG y JPG; con un logo WebP el ticket sale sin logo.
 - **Respaldo de la base cada noche** a las 11:50 p. m., en R2: [RESPALDOS.md](RESPALDOS.md).
-- **Sin correo automático si WhatsApp se cae:** ese aviso lo mandaba cron-job.org. En Cloudflare queda como error en los logs. Si lo quieres conservar, deja en cron-job.org solo el trabajo de `/api/cron/whatsapp-health`, apuntando a la dirección nueva.
+- **El correo de «se cayó WhatsApp» lo manda el propio Worker**, ya no cron-job.org: ver «Aviso por correo si WhatsApp se cae».
 - Los QR ya entregados apuntan a la dirección de Vercel. No apagues Vercel hasta que pasen esas citas.
 - **Costo:** Durable Objects cobra el tiempo en memoria, y la conexión a la base mantiene el objeto despierto casi siempre. Un objeto encendido todo el mes son unos 332 000 GB-s; revisa la cuota del plan de Arcus, que comparten todos sus proyectos.
 - OpenNext exige Next.js 16.5.2 o posterior: el proyecto pasó de 16.4.6 a 16.5.3, también para Vercel.

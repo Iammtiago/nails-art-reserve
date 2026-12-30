@@ -2,9 +2,10 @@
 // the scheduled WhatsApp jobs. Guide: docs/DESPLIEGUE-CLOUDFLARE.md
 
 import site from '../.open-next/worker.js';
+import { readCheck } from './alert.js';
 import { apiObject } from './api-stub.js';
 import { runBackup } from './backup.js';
-import { BACKUP_CRON, jobFor, missingForJobs } from './jobs.js';
+import { BACKUP_CRON, HEALTH_PATH, jobFor, missingForJobs } from './jobs.js';
 
 export { NailsApi } from './api-object.js';
 
@@ -22,6 +23,18 @@ async function saveBackup(env) {
   if (!uri || !env.BACKUPS) throw new Error(`[backup] not set: ${uri ? 'BACKUPS' : 'MONGODB_URI'}`);
   const result = await runBackup({ uri, bucket: env.BACKUPS });
   console.log(`[backup] ${JSON.stringify(result)}`);
+}
+
+/** Emails when WhatsApp went down or came back. A problem here never stops the jobs. */
+async function reportWhatsApp(env, check, now) {
+  try {
+    const result = await apiObject(env).watchWhatsApp(check, now);
+    if (result.failed) console.error(`[alert] email not sent: ${result.failed}`);
+    else if (result.missing && check.status === 'down') console.error(`[alert] nobody was told, not set: ${result.missing.join(', ')}`);
+    else if (result.sent.length) console.log(`[alert] sent: ${result.sent.join(', ')}`);
+  } catch (error) {
+    console.error('[alert] failed', error?.message || error);
+  }
 }
 
 export default {
@@ -44,8 +57,16 @@ export default {
     }
     const path = jobFor(controller.cron);
     if (!path) return;
-    const response = await apiObject(env).fetch(`${env.APP_URL}${path}`, { headers: { Authorization: `Bearer ${env.CRON_SECRET.trim()}` } });
-    const body = (await response.text()).slice(0, 300);
-    console[response.ok ? 'log' : 'error'](`[cron] ${path} ${response.status} ${body}`);
+    let status = 0;
+    let body = '';
+    try {
+      const response = await apiObject(env).fetch(`${env.APP_URL}${path}`, { headers: { Authorization: `Bearer ${env.CRON_SECRET.trim()}` } });
+      status = response.status;
+      body = await response.text();
+    } catch (error) {
+      body = String(error?.message || error);
+    }
+    console[status >= 200 && status < 300 ? 'log' : 'error'](`[cron] ${path} ${status || 'failed'} ${body.slice(0, 300)}`);
+    if (path === HEALTH_PATH) await reportWhatsApp(env, readCheck(status, body), controller.scheduledTime || Date.now());
   },
 };

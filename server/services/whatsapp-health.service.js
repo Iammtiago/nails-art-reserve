@@ -1,4 +1,6 @@
-// Is WhatsApp really up? The check cron-job.org runs every 5 minutes (GET /api/cron/whatsapp-health).
+// Is WhatsApp really up? The check that runs every 5 minutes (GET /api/cron/whatsapp-health).
+// On Cloudflare the Worker runs it and sends the email itself (cloudflare/alert.js), from `ok`; the
+// 503 and `alert` are for an outside scheduler, cron-job.org, which emailed about failed runs.
 //
 // The other jobs answer 200 while WhatsApp is unlinked (there is nothing for them to retry), so on
 // their own nobody would notice a dropped session. This one answers 503 when WhatsApp is not

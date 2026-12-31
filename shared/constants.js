@@ -32,6 +32,9 @@ export const DAY_SHORT_NAMES = Object.freeze(['Dom', 'Lun', 'Mar', 'Mié', 'Jue'
 export const SLOT_DURATION_OPTIONS = Object.freeze([15, 30, 45, 60, 75, 90, 105, 120]);
 export const SERVICE_DURATION_OPTIONS = Object.freeze([15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 210, 240]);
 
+/** bcrypt only reads this many bytes of a password. */
+export const PASSWORD_MAX_BYTES = 72;
+
 export const LIMITS = Object.freeze({
   businessNameMax: 60,
   clientNameMin: 3,

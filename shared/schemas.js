@@ -7,6 +7,7 @@ import {
   SERVICE_DURATION_OPTIONS,
   SLOT_DURATION_OPTIONS,
   TICK_MINUTES,
+  PASSWORD_MAX_BYTES,
 } from './constants.js';
 import { normalizePhone } from './phone.js';
 import { REMINDER_MINUTES_OPTIONS, REMINDER_MODES, REMINDER_TIME_OPTIONS, TEMPLATE_MAX_CHARS } from './whatsapp-messages.js';
@@ -134,7 +135,8 @@ export const usernameField = z
 export const passwordField = z
   .string({ error: 'Escribe la contraseña.' })
   .min(6, 'La contraseña necesita al menos 6 caracteres.')
-  .max(128, 'La contraseña es demasiado larga.');
+  .max(PASSWORD_MAX_BYTES, 'La contraseña es demasiado larga.')
+  .refine((v) => new TextEncoder().encode(v.normalize('NFKC')).length <= PASSWORD_MAX_BYTES, 'La contraseña es demasiado larga.');
 
 export const loginSchema = z.strictObject({
   username: usernameField,

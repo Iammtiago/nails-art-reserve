@@ -2,7 +2,7 @@
 
 Lo que se decidió y aprendió en la lógica de **Nails Art** (`nails-art-reserve`), escrito para reutilizarlo en los otros sistemas de citas con panel de administración. No es el manual de uso (README) ni la referencia de endpoints ([API.md](API.md)): aquí está el **porqué** de cada regla y sus trampas.
 
-- Última actualización: 2026-12-27
+- Última actualización: 2026-12-31
 - Código de referencia: `main` @ `e7e6f10` (PR #30, 2026-12-11) · 237 pruebas en verde · antes: `c4cc5f3` (PR #15)
 - Cómo leerla: §1 y §3–§9 antes de tocar la agenda; §9 bis antes de tocar WhatsApp o diagnosticar por qué no salen mensajes; §11 al portar a otro sistema; §13 es el historial, lo más nuevo arriba.
 
@@ -270,6 +270,15 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 - **WhatsApp desvinculado (`close`) deja el cron en verde** sin enviar nada: el verde del cron no prueba que salgan mensajes; mirar Panel → WhatsApp.
 
 ## 13. Registro de cambios lógicos
+
+### 2026-12-31 · Contraseñas con bcrypt de 12 vueltas
+
+- Qué cambió: las contraseñas se guardan con bcrypt de 12 vueltas. Las cuentas con scrypt siguen entrando y su hash se reemplaza en el siguiente inicio de sesión correcto. El máximo baja de 128 caracteres a 72 bytes, el límite de bcrypt.
+- Por qué: Tiago pidió el mismo hash y las mismas vueltas en todas las plataformas.
+- Regla para otros sistemas: el hash nuevo se guarda solo sobre el que se acaba de comprobar, para no pisar un cambio de contraseña simultáneo.
+- Archivos: `server/lib/password.js`, `server/services/auth.service.js`, `shared/schemas.js`.
+- Pruebas: `server/test/password.test.js`.
+- Trampa: la sesión lleva una huella del hash. Hay que emitirla con el hash nuevo; las demás sesiones abiertas de esa cuenta se cierran una vez.
 
 ### 2026-12-27 · Traslado a Cloudflare: nails-art.arcus-systems.dev
 

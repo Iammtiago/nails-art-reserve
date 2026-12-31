@@ -87,7 +87,7 @@ El servidor exige la sesión de administración en todas las rutas del panel, en
 | Datos | MongoDB Atlas + Mongoose 9, conexión cacheada | Lo pide el encargo; encaja con Vercel y la integración del Marketplace (`MONGODB_URI`) |
 | Validación | zod 4, esquemas compartidos en `shared/` | Misma regla en cliente y servidor |
 | QR | `qrcode` (servidor) y `html5-qrcode` (escáner) | Lo pide el encargo |
-| Sesión | Cookie `HttpOnly` con JWT firmado (12 h); contraseña con scrypt | Un solo rol (superadmin). El secreto de firma sale de `ADMIN_SESSION_SECRET` o, si no existe, se genera al azar y se guarda en la base |
+| Sesión | Cookie `HttpOnly` con JWT firmado (12 h); contraseña con bcrypt (12 vueltas) | Un solo rol (superadmin). El secreto de firma sale de `ADMIN_SESSION_SECRET` o, si no existe, se genera al azar y se guarda en la base |
 | Alta del superadmin | `/admin/setup` + `POST /api/auth/setup`, abierta hasta la primera cuenta | Decisión de Tiago: sin clave de instalación. Riesgo aceptado: quien llegue antes crea la cuenta, por eso se hace justo tras el deploy y luego se retira |
 | Local sin Atlas | `mongodb-memory-server` con datos en `.data/` | Arrancar y probar sin instalar MongoDB |
 

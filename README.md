@@ -27,7 +27,7 @@ nails-art-reserve/
 │  ├─ app.js               createApp(): helmet, cors, json 4 MB, rutas, errores
 │  ├─ index.js             Servidor suelto (npm run api)
 │  ├─ config/env.js        Variables de entorno
-│  ├─ lib/                 db (conexión cacheada), qr, booking-code, password (scrypt), errors, clock
+│  ├─ lib/                 db (conexión cacheada), qr, booking-code, password (bcrypt), errors, clock
 │  ├─ models/              Settings, Appointment, Client, AdminUser, RateLimit, AppSecret
 │  ├─ services/            Lógica de negocio (citas, disponibilidad, calendario, clientas, acceso)
 │  ├─ routes/              settings, appointments, admin, auth
@@ -112,7 +112,7 @@ Si alguien olvida su contraseña, desde la otra cuenta: **Cuentas → Nueva cont
 
 **Modo superadmin oculto.** Cuatro toques rápidos sobre el título de cualquier sección del panel abren un modal que pide la clave (`1111`, fija por decisión de Tiago). Durante 15 minutos aparecen botones **Eliminar** en clientas (borra la clienta y todas sus citas) y en citas u horarios ocupados (borrado definitivo). Una banda roja indica que el modo está activo y tiene **Salir**. La clave se comprueba en el servidor, con 5 intentos cada 15 minutos, y cada borrado queda auditado en `purgelogs` con una copia de lo borrado.
 
-Protecciones: contraseña con scrypt, sesión en cookie `HttpOnly` de 12 h, 5 intentos fallidos cada 15 min por IP, cabecera anti-CSRF en toda escritura, CSP con nonce, `helmet` en la API y `noindex` en el panel.
+Protecciones: contraseña con bcrypt de 12 vueltas, sesión en cookie `HttpOnly` de 12 h, 5 intentos fallidos cada 15 min por IP, cabecera anti-CSRF en toda escritura, CSP con nonce, `helmet` en la API y `noindex` en el panel.
 
 ## Guía de despliegue por consola
 

@@ -8,7 +8,7 @@ import jwt from 'jsonwebtoken';
 import { ADMIN_COOKIE, SUPER_COOKIE } from '../../shared/constants.js';
 import { SESSION_SECRET_MIN_LENGTH, env } from '../config/env.js';
 import { AppError, isDuplicateKey, unauthorized, unavailable } from '../lib/errors.js';
-import { burnPasswordCheck, verifyPassword } from '../lib/password.js';
+import { burnPasswordCheck, newerHash, verifyPassword } from '../lib/password.js';
 import { AdminUser, AppSecret } from '../models/index.js';
 import { hit, peek, tooMany } from './rate-limit.service.js';
 
@@ -127,5 +127,9 @@ export async function login({ username, password }, { ip }) {
     throw new AppError(401, 'Usuario o contraseña incorrectos.', { code: 'BAD_CREDENTIALS' });
   }
   await AdminUser.updateOne({ _id: admin._id }, { $set: { lastLoginAt: new Date() } });
-  return admin;
+  const newer = await newerHash(password, admin.passwordHash);
+  if (!newer) return admin;
+  // The session is tied to the hash, so it must be issued with the one that stays.
+  const { modifiedCount } = await AdminUser.updateOne({ _id: admin._id, passwordHash: admin.passwordHash }, { $set: { passwordHash: newer } });
+  return modifiedCount ? { ...admin, passwordHash: newer } : admin;
 }

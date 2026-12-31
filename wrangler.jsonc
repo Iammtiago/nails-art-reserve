@@ -27,9 +27,13 @@
   "triggers": { "crons": ["*/10 * * * *", "*/5 * * * *", "0,10,20,30 10 * * *", "50,55 3 * * *"] },
   // Private bucket with the last 14 backups (docs/RESPALDOS.md). Never give it a public address.
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "respaldos-nails-art" }],
+  // The email when WhatsApp goes down (cloudflare/alert.js). Only this sender; who gets it is the
+  // secret ALERT_EMAIL_TO, because this repository is public.
+  "send_email": [{ "name": "ALERTS", "allowed_sender_addresses": ["avisos@nails-art.arcus-systems.dev"] }],
   "observability": { "enabled": true },
   // Secrets (wrangler secret put): MONGODB_URI, CRON_SECRET, and if used ADMIN_SESSION_SECRET,
-  // GEMINI_API_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE. Never written here.
+  // GEMINI_API_KEY, EVOLUTION_API_URL, EVOLUTION_API_KEY, EVOLUTION_INSTANCE,
+  // ALERT_EMAIL_TO. Never written here.
   "vars": {
     "NODE_ENV": "production",
     "APP_URL": "https://nails-art.arcus-systems.dev"

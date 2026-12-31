@@ -271,6 +271,14 @@ Adaptaciones que Nails Art no necesita (sugerencias, aún sin probar aquí):
 
 ## 13. Registro de cambios lógicos
 
+### 2026-12-30 · Vuelve el correo de «se cayó WhatsApp» (rama `fix/aviso-whatsapp-caido`)
+- Qué cambió: al pasar a Cloudflare se apagó cron-job.org, que era quien escribía. Ahora el Worker manda el correo con Email Service: a los 10 minutos de caída, cada 24 h mientras siga y al volver.
+- Por qué el estado va en el Durable Object y no en MongoDB: una base caída también es algo que avisar.
+- Regla para otros sistemas: al mudar los cron de un servicio externo, revisar qué avisos daba ese servicio además de llamar a la URL. Guardar «ya avisé» solo después de que el correo fue aceptado.
+- SUPUESTO: 3 chequeos malos seguidos y un recordatorio al día (`cloudflare/alert.js`).
+- PENDIENTE: activar el subdominio, verificar la dirección y poner `ALERT_EMAIL_TO` (docs/DESPLIEGUE-CLOUDFLARE.md).
+- Archivos: `cloudflare/alert.js`, `cloudflare/worker.js`, `cloudflare/api-object.js`, `cloudflare/jobs.js`, `wrangler.jsonc`. Pruebas: `server/test/whatsapp-alert.test.js`.
+
 ### 2026-12-28 · El ticket completo de WhatsApp vuelve a salir en Cloudflare (rama `fix/ticket-whatsapp-cloudflare`)
 - Qué cambió: tras el traslado, la confirmación y la reagendada salían con el QR solo, porque Workers no ejecuta `@napi-rs/canvas`. Ahora `wrangler.jsonc` lo cambia por `cloudflare/ticket-canvas.js`, que dibuja el mismo ticket con WebAssembly.
 - Regla para otros sistemas: un módulo nativo no corre en Workers y, si el código tiene un plan B silencioso, nadie se entera. Al trasladar, revisar cada `catch` que degrada (aquí, `ticketImage` → QR solo).

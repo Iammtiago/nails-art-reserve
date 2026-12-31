@@ -1,9 +1,12 @@
 // Which job each Cron Trigger of wrangler.jsonc runs (the same calls cron-job.org makes).
 // Times are UTC: 10:00 is 6:00 in Caracas. Pure, so the tests read it without Workers.
 
+/** The job whose result decides the outage email (cloudflare/alert.js). */
+export const HEALTH_PATH = '/api/cron/whatsapp-health';
+
 export const JOBS = Object.freeze({
   '*/10 * * * *': '/api/cron/whatsapp',
-  '*/5 * * * *': '/api/cron/whatsapp-health',
+  '*/5 * * * *': HEALTH_PATH,
   '0,10,20,30 10 * * *': '/api/cron/agenda',
 });
 
